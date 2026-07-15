@@ -40,7 +40,12 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
 
 ## Verify
 
-- `MindWaveCore/ui` — `bun run typecheck` (vue-tsc) and `bun run build` (quasar). There is no UI test
-  runner and **no ESLint anywhere in the project**.
+- `MindWaveCore/ui` — `bun run typecheck` (vue-tsc) and `bun run build` (quasar). **No test step.**
 - `GnauralCore` — `bun test ui server`.
 - Prefer driving the real app over trusting a green typecheck.
+
+Know what this routine is before you plan around it: there is **no CI** and **no ESLint** anywhere in
+the workspace, and no `test` script in any `package.json`. `bun test` is only ever run by hand, inside
+a step's verify — every test here was written in a Claude session. So a check that is not part of the
+command someone actually types does not run at all, and a rule that must bind future work belongs in
+`AGENTS.md` (which every session loads) rather than in a test nobody invokes.

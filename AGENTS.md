@@ -36,11 +36,10 @@ but with a gap of at least `CURSOR_CLEARANCE_PX`. The rule lives in one place �
 do not touch them, and do not route them through the component. This is a closed decision, not a
 to-do.
 
-> Status (2026-07-15): the component exists and the rule applies to **new** tooltips as of now.
-> Migrating the ~90 pre-existing call sites is still in progress, so raw `<q-tooltip>` and `title=""`
-> are still present in the tree — they are being converted, not imitated. Progress:
-> `MindWaveCore/docs/tooltip-placement/tooltip-placement-progress.json`. Drop this note once that
-> ledger reaches `done`.
+The migration is complete (2026-07-15): every tooltip in the tree already goes through the component,
+so there is nothing left to imitate — any raw `<q-tooltip>` or hint-`title=""` you find outside the
+exceptions above is a mistake. Background:
+[tooltip-placement](MindWaveCore/docs/tooltip-placement/tooltip-placement-plan.md).
 
 ## Pascal Files (.pas)
 
