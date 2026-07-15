@@ -14,6 +14,19 @@ import AppTooltip from '@tooltip/AppTooltip.vue'
 - no native `title=""` used as a hint (the OS draws it and its position cannot be controlled);
 - no hand-rolled div that follows the mouse.
 
+**Three standing exceptions** — these are decided, not oversights. Do not "fix" them:
+
+1. **ECharts charts** (BodyMonitorCore) keep their own tooltip mechanism (owner 2026-07-15).
+2. **Hints that explain why a control is DISABLED** stay native `title`. A tooltip cannot show
+   there at all: Quasar puts the native `disabled` attribute on the button and browsers suppress
+   mouse events on it, so the tooltip's hover listeners never fire. If you need one anyway, hang it
+   on a non-disabled wrapper element (see `LogArchivePage.vue`'s delete action).
+3. **Reveals of truncated text** (`:title` on an `.ellipsis` element) stay native `title`. It shows
+   the full value only when the text is actually cut off; a tooltip would show unconditionally.
+
+Keep `aria-label` when converting: on an icon-only control the `title` is often its ONLY accessible
+name, so removing it without adding `aria-label` silently strips that name.
+
 **Placement rule — a tooltip always goes ABOVE the element/cursor.** The arrow cursor's hotspot is its
 top-left tip and the glyph extends *down-right*, so anything placed below-right of the pointer gets
 covered by the cursor and becomes unreadable. Above is never covered. Fallback (no room above): below,
