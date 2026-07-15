@@ -1,4 +1,33 @@
-# Amp Agent Instructions for VMProtect Project
+## UI: tooltips (Vue/Quasar)
+
+**All tooltips in the project go through ONE shared component** — `@tooltip/AppTooltip.vue`
+(`MindWaveCore/ui/src/components/tooltip/`), handed to every repo by the `@tooltip` Vite alias +
+`tsconfig` path, exactly like `@panel/PanelWindow.vue` (PW-D8). Import it from any repo:
+
+```ts
+import AppTooltip from '@tooltip/AppTooltip.vue'
+```
+
+**Never** add a tooltip any other way:
+
+- no bare `<q-tooltip>` (it is legal only *inside* `AppTooltip.vue`);
+- no native `title=""` used as a hint (the OS draws it and its position cannot be controlled);
+- no hand-rolled div that follows the mouse.
+
+**Placement rule — a tooltip always goes ABOVE the element/cursor.** The arrow cursor's hotspot is its
+top-left tip and the glyph extends *down-right*, so anything placed below-right of the pointer gets
+covered by the cursor and becomes unreadable. Above is never covered. Fallback (no room above): below,
+but with a gap of at least `CURSOR_CLEARANCE_PX`. The rule lives in one place — `@tooltip/tooltip-place.ts`.
+
+**Exception (owner 2026-07-15):** ECharts charts (BodyMonitorCore) keep their own tooltip mechanism —
+do not touch them, and do not route them through the component. This is a closed decision, not a
+to-do.
+
+> Status (2026-07-15): the component exists and the rule applies to **new** tooltips as of now.
+> Migrating the ~90 pre-existing call sites is still in progress, so raw `<q-tooltip>` and `title=""`
+> are still present in the tree — they are being converted, not imitated. Progress:
+> `MindWaveCore/docs/tooltip-placement/tooltip-placement-progress.json`. Drop this note once that
+> ledger reaches `done`.
 
 ## Pascal Files (.pas)
 
