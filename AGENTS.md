@@ -1,3 +1,23 @@
+## Ledger discipline (Plan+Ledger method)
+
+The `*-progress.json` ledgers are **authoritative** — other sessions plan their work from the
+`status` fields alone. Two binding rules:
+
+1. **When completing a step, edit the whole step object** — `status`, `startedAt`, `finishedAt`,
+   `evidence` together. Never "complete" a step by replacing only the `verify`/`evidence` block:
+   the `status` line sits above it and silently stays `pending`.
+2. **Before every `docs(<feature>)` commit that touches a ledger, run the validator:**
+
+   ```
+   MindWaveCore/server/bun.exe run ../validate-ledger.js MindWaveCore/docs/<f>/<f>-progress.json
+   ```
+
+   It fails on stale statuses (dates or evidence recorded while `status` is still `pending`/`active`),
+   bad enums, broken `dependsOn`, and cycles.
+
+This rule exists because it happened (project-store, 2026-07-17): fourteen shipped steps sat in the
+ledger as `pending`, and a parallel session concluded the foundation was not built yet.
+
 ## UI: tooltips (Vue/Quasar)
 
 **All tooltips in the project go through ONE shared component** — `@tooltip/AppTooltip.vue`
