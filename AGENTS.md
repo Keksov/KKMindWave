@@ -42,36 +42,45 @@ The `*-progress.json` ledgers are **authoritative** — other sessions plan thei
 This rule exists because it happened (project-store, 2026-07-17): fourteen shipped steps sat in the
 ledger as `pending`, and a parallel session concluded the foundation was not built yet.
 
+## QA contour (tests, findings, knowledge)
+
+Everything QA lives in `MindWaveCore/docs/qa/`: `qa-knowledge.md` (invariants — what the program
+MUST do, and what guards each one), plus three **authoritative** machine-readable files —
+`findings.json`, `tests.json`, `runs.json`. The UI harness itself is `MindWaveCore/uitest/`
+(fuzz / model-based / scenario / AI layers; runner is **node**, not bun — see its README).
+
+The ritual is four slash commands (`MindWaveCore/.claude/commands/qa.md`): `/qa run` (run the
+tests, record raw findings only), `/qa triage` (reproduce, then ask the owner), `/qa plan` (turn confirmed findings
+into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). Binding rules:
+
+1. **Validate before every `docs(qa)` commit:**
+
+   ```
+   MindWaveCore/server/bun.exe run ../validate-qa.js MindWaveCore/docs/qa
+   ```
+
+2. **A finding never reaches `fixed` without a regression lock** — a deterministic scenario test in
+   `uitest/src/scenario-*.ts`, registered in `tests.json` and guarding an invariant. Fuzz finds;
+   scenarios guard. A seed is not a lock: it stops reproducing the moment the code changes.
+3. **A finding is a hypothesis until reproduced instrumentally.** Never report raw fuzz or AI-agent
+   output to the owner as fact — an AI finding ("wave renders flat") survived a plausible story and
+   died on a pixel metric (2026-08-04).
+4. **Runs go through the sandbox** (`MW_WRITE_FENCE`, `MW_RUNTIME_DIR`): write-through (JF-D2) puts
+   editor edits into the source `.gnaural`, so an unfenced fuzz run corrupts real files.
+5. **Wait for conditions, not for time**, and keep at most two runs going at once — fixed sleeps
+   under load produced a false finding on day one (F-0001).
+
 ## Perf diagnostics
 
-The editor carries a built-in profiling apparatus, written during the undo-journal slowdown hunt
-(2026-07-22/23). It is **off by default** and lives behind exactly two flags:
+The editor carries a built-in profiling apparatus (client `PERF_LOG_ENABLED` in
+`GnauralCore/ui/composables/perf-log.ts`, server `UNDO_LOG_PERF_LOG_ENABLED` in
+`MindWaveCore/server/undo-log-perf-log.ts`), written during the undo-journal slowdown hunt
+(2026-07-22/23). It is **off by default** and **must never be left on** — `app.config.performance`
+alone dominated the very numbers it was producing.
 
-| Flag | File | Covers |
-|---|---|---|
-| `PERF_LOG_ENABLED` | `GnauralCore/ui/composables/perf-log.ts` | all client timings (`[gtrack-perf]` console lines), the longtask + Vue-measure observers, live-instance counters, **and** `app.config.performance` |
-| `UNDO_LOG_PERF_LOG_ENABLED` | `MindWaveCore/server/undo-log-perf-log.ts` | server timings → `server/var/undo-log-perf.log` + stdout, and the event-loop lag probe |
-
-**To profile again, set the relevant flag(s) to `true` and rebuild** (`MindWaveCore/ui`:
-`bun run build`). A useful session usually wants both — a client fetch measured at 300–700 ms
-against a server handler measured in single-digit ms is exactly how «the main thread was already
-blocked before our code ran» was proven.
-
-Binding notes, each one learned the hard way:
-
-- **Never leave them on.** `app.config.performance` makes Vue `mark()`+`measure()` every component
-  on every lifecycle phase (~200 calls per edit in the tracks editor). That is not measurement
-  overhead you can ignore — it dominated the very numbers it was producing.
-- **Vue clears its marks but never its measures.** The user-timing buffer grows unbounded and
-  `measure()` itself slows down, so the whole page decays over a session. `perf-log.ts` therefore
-  calls `performance.clearMeasures()` inside the observer that already consumed the entries — keep
-  that, or any future profiling session will again measure its own decay.
-- **A uniform slowdown across UNRELATED component trees means the apparatus, not a component.** Two
-  independent trees degrading in lockstep while their own item counts stay flat is the signature.
-- **`var/undo-log-perf.log` is append-only and never rotated** (~3 MB per day of profiling).
-- Vue's measure names carry the angle brackets — match `'<QItem> patch'`, not `'QItem patch'`.
-
-Background and the full chain of findings: `MindWaveCore/docs/undo-journal-row-actions/`.
+How to run a profiling session, what each flag covers, and the findings learned the hard way:
+`MindWaveCore/.claude/skills/perf-profiling/SKILL.md` (Claude Code loads it on demand; other agents
+read the file directly). Background: `MindWaveCore/docs/undo-journal-row-actions/`.
 
 ## UI: tooltips (Vue/Quasar)
 
@@ -106,10 +115,6 @@ name, so removing it without adding `aria-label` silently strips that name.
 top-left tip and the glyph extends *down-right*, so anything placed below-right of the pointer gets
 covered by the cursor and becomes unreadable. Above is never covered. Fallback (no room above): below,
 but with a gap of at least `CURSOR_CLEARANCE_PX`. The rule lives in one place — `@tooltip/tooltip-place.ts`.
-
-**Exception (owner 2026-07-15):** ECharts charts (BodyMonitorCore) keep their own tooltip mechanism —
-do not touch them, and do not route them through the component. This is a closed decision, not a
-to-do.
 
 The migration is complete (2026-07-15): every tooltip in the tree already goes through the component,
 so there is nothing left to imitate — any raw `<q-tooltip>` or hint-`title=""` you find outside the
