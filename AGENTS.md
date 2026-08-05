@@ -42,6 +42,35 @@ The `*-progress.json` ledgers are **authoritative** — other sessions plan thei
 This rule exists because it happened (project-store, 2026-07-17): fourteen shipped steps sat in the
 ledger as `pending`, and a parallel session concluded the foundation was not built yet.
 
+## Quasar: never hand a replaceable object to a fall-through listener
+
+`@keyup.enter`, `@keydown`, `@focus` and friends are **not** QInput's own emits — they fall through
+as native listeners, and Quasar snapshots them into a ref that is refreshed **only in the component's
+own `onBeforeUpdate`** (`quasar/src/composables/use-split-attrs`). If the component does not re-render,
+the listener keeps calling the closure from the render that first mounted it.
+
+So this is a trap:
+
+```vue
+<!-- WRONG: `row` is captured; if the buffer replaces the row object, this fires with the old one -->
+<q-input v-model.number="row.baseFreq" @keyup.enter="commitRow(row)" />
+```
+
+```vue
+<!-- RIGHT: address by position and resolve the CURRENT row at commit time -->
+<q-input v-model.number="row.baseFreq" @keyup.enter="commitRow(row.voiceId, row.pointIndex)" />
+```
+
+It bit us for real (F-0002, 2026-08-05): `reconcileTableRows` replaces a row buffer once the model
+changes, but after a successful edit the *displayed* value equals what was just typed, so QInput never
+re-renders — and every later Enter committed the **previous generation's value**. The journal dropped
+it as a no-op, the file kept the old number, and the screen showed the right one the whole time. A
+whole day of hunting, invisible to every check that looks at the input field.
+
+Passing no arguments is equally safe (`@blur="commitForm"`), because a stale closure still calls the
+same function, which reads current reactive state. What must never travel into such a handler is an
+**object that can be swapped out underneath it**.
+
 ## QA contour (tests, findings, knowledge)
 
 Everything QA lives in `MindWaveCore/docs/qa/`: `qa-knowledge.md` (invariants — what the program
