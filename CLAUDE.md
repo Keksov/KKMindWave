@@ -41,11 +41,15 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
 ## Verify
 
 - `MindWaveCore/ui` — `bun run typecheck` (vue-tsc) and `bun run build` (quasar). **No test step.**
+- `MindWaveCore/server` — `bun run test` (141 юнитов: version-log-store и его сквозной конформанс,
+  project-store, кэш-манифест, fs-browser). Только скриптом: он выставляет `NO_PROXY` ДО старта
+  процесса, а Bun читает прокси один раз — иначе тесты fs-browser падают на 502 (F-0012).
 - `GnauralCore` — `bun test ui server`.
 - Prefer driving the real app over trusting a green typecheck.
 
 Know what this routine is before you plan around it: there is **no CI** and **no ESLint** anywhere in
-the workspace, and no `test` script in any `package.json`. `bun test` is only ever run by hand, inside
-a step's verify — every test here was written in a Claude session. So a check that is not part of the
-command someone actually types does not run at all, and a rule that must bind future work belongs in
-`AGENTS.md` (which every session loads) rather than in a test nobody invokes.
+the workspace. `bun test` is only ever run by hand, inside a step's verify — every test here was
+written in a Claude session. So a check that is not part of the command someone actually types does
+not run at all: набор `MindWaveCore/server` не входил в эту процедуру и незаметно накопил 11 красных
+(F-0012, 2026-08-08). Правило, которое должно связывать будущую работу, живёт в `AGENTS.md`
+(его загружает каждая сессия), а не в тесте, который никто не вызывает.
