@@ -98,7 +98,9 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    editor edits into the source `.gnaural`, so an unfenced fuzz run corrupts real files.
 5. **Wait for conditions, not for time**, and keep at most two runs going at once — fixed sleeps
    under load produced a false finding on day one (F-0001).
-6. **Юнит-наборы обоих серверов входят в verify** (F-0012, 2026-08-08): помимо `GnauralCore` →
+6. **Юнит-наборы обоих серверов входят в verify** — состав утверждён владельцем 2026-08-11
+   («согласен с таким составом»), изъятие любого из трёх наборов требует такого же отдельного
+   слова (F-0012, 2026-08-08): помимо `GnauralCore` →
    `bun test ui server`, гоняем `MindWaveCore/server` → **`bun run test`** (именно скриптом: он
    выставляет `NO_PROXY` ДО старта процесса — Bun читает прокси один раз, и без этого четыре теста
    файлового браузера падают на 502 вместо своего предмета). Набор жил вне процедуры около трёх
