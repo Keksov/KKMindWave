@@ -25,22 +25,30 @@ Binding rules (current AND future subsystems):
 ## Ledger discipline (Plan+Ledger method)
 
 The `*-progress.json` ledgers are **authoritative** — other sessions plan their work from the
-`status` fields alone. Two binding rules:
+`status` fields alone. Three binding rules:
 
 1. **When completing a step, edit the whole step object** — `status`, `startedAt`, `finishedAt`,
    `evidence` together. Never "complete" a step by replacing only the `verify`/`evidence` block:
    the `status` line sits above it and silently stays `pending`.
-2. **Before every `docs(<feature>)` commit that touches a ledger, run the validator:**
+2. **The plan's own `status` is `active` or `done` — nothing else — and it must agree with its
+   steps.** No open step (`pending`/`active`) left means the plan is `done`; an open step means it is
+   `active`. `deferred`/`blocked` steps are decisions *not* to work and never hold a plan open.
+3. **Before every `docs(<feature>)` commit that touches a ledger, run the validator:**
 
    ```
    MindWaveCore/server/bun.exe run ../validate-ledger.js MindWaveCore/docs/<f>/<f>-progress.json
    ```
 
    It fails on stale statuses (dates or evidence recorded while `status` is still `pending`/`active`),
-   bad enums, broken `dependsOn`, and cycles.
+   bad enums, broken `dependsOn`, cycles, and both halves of rule 2.
 
-This rule exists because it happened (project-store, 2026-07-17): fourteen shipped steps sat in the
-ledger as `pending`, and a parallel session concluded the foundation was not built yet.
+These rules exist because both happened. Rule 1 — project-store, 2026-07-17: fourteen shipped steps
+sat in the ledger as `pending`, and a parallel session concluded the foundation was not built yet.
+Rule 2 — sweep of all ledgers, 2026-08-12: nine plans carried hand-written statuses (`complete`,
+`in-progress`) and nine sat non-`done` with no open step, `track-editor` among them with all 30 steps
+done and the owner's final acceptance recorded — while six genuinely unfinished steps of
+`spectrogram-fixes` hid under `not-started`, a status the schema does not have, so no summary counted
+them as work. The plan status lies in both directions until something checks it.
 
 ## Quasar: never hand a replaceable object to a fall-through listener
 
