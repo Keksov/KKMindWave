@@ -40,7 +40,9 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
 
 ## Verify
 
-- `MindWaveCore/ui` — `bun run typecheck` (vue-tsc) and `bun run build` (quasar). **No test step.**
+- `MindWaveCore/ui` — `bun run typecheck` (vue-tsc) and `bun run build` (quasar), plus the panel
+  layout-model suite: `bun test src/components/panel` (чистая модель дерева раскладки, PL-D9 —
+  обязателен для шагов, трогающих `src/components/panel/`).
 - `MindWaveCore/server` — `bun run test` (141 юнитов: version-log-store и его сквозной конформанс,
   project-store, кэш-манифест, fs-browser). Только скриптом: он выставляет `NO_PROXY` ДО старта
   процесса, а Bun читает прокси один раз — иначе тесты fs-browser падают на 502 (F-0012).
