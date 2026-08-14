@@ -118,7 +118,10 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    руками: окно undo и redo-хвост после перезапуска, осиротевшие ветки, слияние.
    С 2026-08-14 в verify входит и набор модели раскладки панелей: `MindWaveCore/ui` →
    **`bun test src/components/panel`** (panel-layout-tree, PL-D9) — обязателен для каждого шага,
-   трогающего `ui/src/components/panel/`.
+   трогающего `ui/src/components/panel/`. Для шагов, меняющих поведение дока (панельный фреймворк,
+   хост в AudioPage, drag/минимап), дополнительно гоняется приёмочная проба
+   `MindWaveCore/uitest` → **`node src/probe-panel-dock.ts`** (35 проверок реальными жестами;
+   требует свежего `bun run build` в `MindWaveCore/ui`).
 7. **Тест обязан делать то же движение, что и продакшен.** Конформанс перебазировался на снимок
    якоря, а живой код — на `plan.stateWithIds`; вторая реализация разошлась с первой и молча
    гнила. Если в тесте появляется своя версия продакшен-шага — это будущая ложная тревога.
