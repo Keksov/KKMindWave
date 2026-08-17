@@ -103,7 +103,11 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    output to the owner as fact — an AI finding ("wave renders flat") survived a plausible story and
    died on a pixel metric (2026-08-04).
 4. **Runs go through the sandbox** (`MW_WRITE_FENCE`, `MW_RUNTIME_DIR`): write-through (JF-D2) puts
-   editor edits into the source `.gnaural`, so an unfenced fuzz run corrupts real files.
+   editor edits into the source `.gnaural`, so an unfenced fuzz run corrupts real files. **На корпусе
+   откат восстанавливает файл и журнал, но НЕ секции проекта** (вид дорожки, раскладка, высоты):
+   тест, который их меняет, обязан вернуть найденное состояние сам и создавать своё предусловие, а
+   не предполагать его. 2026-08-17 новый T-35 оставил снятой галочку «Gnaural расписание» — и
+   следующий за ним T-38 упал на ровном месте, порядок тестов начал решать.
 5. **Wait for conditions, not for time**, and keep at most two runs going at once — fixed sleeps
    under load produced a false finding on day one (F-0001). **Корпусный прогон идёт один, без
    соседей вообще**: его сценарии меряют ВРЕМЯ (осел ли файл, доехала ли запись), и второй браузер
