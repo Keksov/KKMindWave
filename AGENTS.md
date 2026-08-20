@@ -152,6 +152,28 @@ How to run a profiling session, what each flag covers, and the findings learned 
 `MindWaveCore/.claude/skills/perf-profiling/SKILL.md` (Claude Code loads it on demand; other agents
 read the file directly). Background: `MindWaveCore/docs/undo-journal-row-actions/`.
 
+## Journal trail: в DEV включён всегда
+
+Журнальный след (`server/var/ui-diag.log`) — это ДРУГОЙ аппарат, и правило у него обратное
+перфовому. Он пишется двумя половинами, и по отдельности они бесполезны: клиент
+`JOURNAL_DIAG_ENABLED` (`GnauralCore/ui/composables/journal-diag.ts`) и сервер
+`JOURNAL_SRV_DIAG_MANUAL` (`MindWaveCore/server/server.ts`).
+
+**Слово владельца 2026-08-20: «в режиме DEV его нужно всегда включать автоматически».** Поэтому у
+обеих половин ручной выключатель остался только для прода (AppCore, `quasar build`, песочница
+uitest), а в дев-режиме след горит безусловно:
+
+- сервер — `MW_DEV=1`, который `bun run dev` выставляет ПЕРЕД стартом процесса (`server/package.json`,
+  тем же приёмом, каким `bun run test` выставляет `NO_PROXY`); прод запускает `bun run server.ts` без
+  неё;
+- клиент — `import.meta.env.DEV` от Vite (`quasar dev` — да, сборка — нет).
+
+Смысл именно в безусловности: за август пару флагов флипали восемь раз, и следующий, кто выключит
+ручной выключатель после своего разбора, больше не погасит след тому, кто в этот момент
+разрабатывает. **Выключать ручную половину — только по новому слову владельца** (оно же 2026-08-13:
+«Лог не выключай, пусть работает, всегда может пригодиться»). Файл чистится руками, когда разросся;
+у него есть и свой сброс — `uiDiagReset` в `server/ui-diag-log.ts`.
+
 ## UI: tooltips (Vue/Quasar)
 
 **All tooltips in the project go through ONE shared component** — `@tooltip/AppTooltip.vue`
