@@ -25,7 +25,7 @@ Binding rules (current AND future subsystems):
 ## Ledger discipline (Plan+Ledger method)
 
 The `*-progress.json` ledgers are **authoritative** — other sessions plan their work from the
-`status` fields alone. Three binding rules:
+`status` fields alone. Four binding rules:
 
 1. **When completing a step, edit the whole step object** — `status`, `startedAt`, `finishedAt`,
    `evidence` together. Never "complete" a step by replacing only the `verify`/`evidence` block:
@@ -41,6 +41,11 @@ The `*-progress.json` ledgers are **authoritative** — other sessions plan thei
 
    It fails on stale statuses (dates or evidence recorded while `status` is still `pending`/`active`),
    bad enums, broken `dependsOn`, cycles, and both halves of rule 2.
+4. **Re-read every plan / ledger / findings file from HEAD at the START of the task, and again
+   immediately before writing to it.** That covers `docs/**/*.md`, `*-progress.json`, `findings.json`
+   and `tests.json`. Never reason from a snapshot taken earlier in the session or in a prior session:
+   parallel sessions edit the same files, and the owner commits alongside you. Before claiming a
+   reserved test or finding id, check that it is still free.
 
 These rules exist because both happened. Rule 1 — project-store, 2026-07-17: fourteen shipped steps
 sat in the ledger as `pending`, and a parallel session concluded the foundation was not built yet.
@@ -80,6 +85,18 @@ them as work. The plan status lies in both directions until something checks it.
 разбор остался только в переписке координатора. Третий агент за ту же работу приборно поймал, что
 `gnaural-session.ts` менялся под ним трижды за прогон, и привязал выводы к конкретному снимку —
 это и есть пункт 4 в действии.
+
+## File editing safety
+
+- **Never write a source file through a heredoc or PowerShell `Set-Content`** — use the Edit/Write
+  tools. Heredoc backslash collapse has injected NUL bytes into a file, and `Set-Content` has failed
+  silently on a CRLF/LF mismatch. Both survive review because the file still *looks* right.
+- **After any scripted write, verify before moving on:** line count (`grep -c '' <file>`) and a
+  NUL-byte check. Count NUL bytes with `tr -dc '\000' < file | wc -c` — `grep $'\x00'` in bash is a
+  search for the EMPTY string and reports a match on every clean file.
+- **Most files here are CRLF.** A scripted edit that splits on `\n` and rejoins with `\n` silently
+  turns one line into LF-only, and it gets committed. When a write must be scripted, emit `\r\n`
+  explicitly and compare the CR count with the newline count afterwards.
 
 ## Quasar: never hand a replaceable object to a fall-through listener
 
@@ -269,3 +286,5 @@ This applies to all .pas files in the project
 - Если краснота/ошибка подстроена намеренно (проверка ловкости замка, воссозданная находка) —
   говори это ДО показа красноты: «сейчас будет ожидаемое падение, это проверка, код цел».
 - Интерпретацию («почему это хорошо/плохо») давай отдельным блоком после фактов, не вперемешку.
+- Сначала объясни простыми словами по-русски, что произошло, и только потом — жаргон, имена
+  функций и ссылки на строки кода. Владелец просил об этом не раз.

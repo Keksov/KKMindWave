@@ -10,11 +10,12 @@ Workspace folders:
 - `GnauralCore`
 - `SharedPasCore`
 - `VendorsCore`
+- `SpectrumCore`
 
 Bootstrap on Windows x64:
 1. Open a terminal in the repository root.
 2. Run `win_x64-bootstrap.bat`.
-3. Open `KKMindWave.code-workspace` in VS Code.
+3. Copy `KKMindWave.code-workspace.template` to `KKMindWave.code-workspace` and open that copy in VS Code. The copy is git-ignored on purpose: VS Code rewrites the file whenever the folder list changes, and it kept showing up as a dirty file in every `git status`.
 
 Default bootstrap behavior:
 - Ensures the child repositories from `workspace-repos.txt` are cloned.

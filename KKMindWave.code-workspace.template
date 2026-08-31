@@ -1,0 +1,23 @@
+{
+  "folders": [
+    {
+      "path": "MindWaveCore"
+    },
+    {
+      "path": "BodyMonitorCore"
+    },
+    {
+      "path": "GnauralCore"
+    },
+    {
+      "path": "SharedPasCore"
+    },
+    {
+      "path": "VendorsCore"
+    },
+    {
+      "path": "SpectrumCore"
+    }
+  ],
+  "settings": {}
+}
