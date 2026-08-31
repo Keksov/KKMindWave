@@ -14,6 +14,7 @@ set "SKIP_BUILD=0"
 set "WORKSPACE_STATUS=not run"
 set "FPC_STATUS=not run"
 set "MINDWAVE_RUNTIME_STATUS=not run"
+set "SIMPLEBLE_STATUS=not run"
 set "BODYMONITOR_NEUROSKY_STATUS=not run"
 set "MINDWAVECORE_DEPS_STATUS=not run"
 set "BODYMONITOR_BUILD_STATUS=not run"
@@ -57,6 +58,15 @@ if errorlevel 1 (
 	set "EXIT_CODE=4"
 	goto :done
 )
+
+echo [bootstrap] Preparing SimpleBLE library...
+call ".\VendorsCore\SimpleBLE\win_x64\libsimpleble_download.bat"
+if errorlevel 1 (
+	set "SIMPLEBLE_STATUS=failed"
+	set "EXIT_CODE=9"
+	goto :done
+)
+set "SIMPLEBLE_STATUS=success"
 
 echo [bootstrap] Preparing MindWave runtime DLLs...
 call ".\VendorsCore\MindWave\scripts\win_sdk_download.bat"
@@ -220,6 +230,7 @@ echo.
 echo [bootstrap] Summary
 echo [bootstrap] Workspace repos: %WORKSPACE_STATUS%
 echo [bootstrap] FPC: %FPC_STATUS% [%FPC_MODE_USED%]
+echo [bootstrap] SimpleBLE: %SIMPLEBLE_STATUS%
 echo [bootstrap] MindWave runtime: %MINDWAVE_RUNTIME_STATUS%
 echo [bootstrap] BodyMonitor NeuroSky source: %BODYMONITOR_NEUROSKY_STATUS%
 echo [bootstrap] MindWaveCore deps: %MINDWAVECORE_DEPS_STATUS%

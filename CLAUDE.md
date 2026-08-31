@@ -6,6 +6,7 @@ Claude Code reads `CLAUDE.md` and never `AGENTS.md`, so it is imported here rath
 
 @AGENTS.md
 
+
 ## Workspace layout
 
 `c:\projects\KKMindWave` is itself a git repo (workspace manager: bootstrap/pull/push scripts +
@@ -38,6 +39,9 @@ Work is tracked under `MindWaveCore/docs/<feature>/` as a pair:
 Rules: atomic per-step commits prefixed with the step id; run `verify` before marking a step `done`;
 **PAUSE steps are owner checkpoints — stop there and ask.**
 
+## Ledger & Plan Discipline
+Before reasoning about any plan/ledger/findings file (docs/**/*.md, findings.json, tests.json), re-read it from HEAD at the START of the task and again immediately before writing. Never rely on a snapshot from earlier in the session or from a prior session — parallel sessions may have edited the same files. If a test/finding ID is reserved, verify it is still free before claiming it.
+
 ## Verify
 
 - `MindWaveCore/ui` — `bun run typecheck` (vue-tsc) and `bun run build` (quasar), plus the panel
@@ -55,3 +59,10 @@ written in a Claude session. So a check that is not part of the command someone 
 not run at all: набор `MindWaveCore/server` не входил в эту процедуру и незаметно накопил 11 красных
 (F-0012, 2026-08-08). Правило, которое должно связывать будущую работу, живёт в `AGENTS.md`
 (его загружает каждая сессия), а не в тесте, который никто не вызывает.
+
+## File Editing Safety
+- Never write files via heredocs or PowerShell Set-Content for source files — use the Edit/Write tools. Heredoc backslash collapse has injected NUL bytes and Set-Content has silently failed on CRLF/LF mismatch.
+- After any scripted file write, verify with `grep -c '' <file>` and a NUL-byte check before proceeding.
+
+## Scope & Explanation Style
+- Explain findings in plain Russian/English first, with jargon and code references after; the owner has repeatedly asked for simpler explanations.
