@@ -111,8 +111,8 @@ if (testsDoc) {
 //     or a lock silently drops out of the nightly run — that is how `night` fell 13 tests behind
 //     `full` in August and 8 more by September;
 //   * a non-unit test in NO profile never runs at all (QS-D1: T-22 stood outside profiles for half
-//     a year; T-97 was born orphaned on 2026-09-05). Units are exempt BY CONSTRUCTION — they ride
-//     every `bun test` in their repo's verify, which is why they legitimately have no profile.
+//     a year; T-97 was born orphaned on 2026-09-05). Units are exempt from THIS rule because they
+//     ride a `bun test` in their repo's verify — but that exemption is itself checked below (F-0059).
 if (testsDoc) {
   const profiles = testsDoc.profiles ?? {};
   const enabledIds = new Set((testsDoc.tests ?? []).filter((t) => t.state === "enabled").map((t) => t.id));
@@ -134,6 +134,37 @@ if (testsDoc) {
   for (const t of testsDoc.tests ?? []) {
     if (t.state === "enabled" && t.kind !== "unit" && !inSomeProfile.has(t.id)) {
       errors.push(`${t.id}: enabled ${t.kind} in no profile — it never runs (QS-D1)`);
+    }
+  }
+}
+
+// --- units must be executed by SOMETHING (F-0059, 2026-09-06) ----------------------------------
+// The exemption above ("units ride their repo's verify") held for `bun` suites and was FALSE for
+// SpectrumCore's pwsh ones: T-90/91/94/95/96 stood in profile `full`, corpus-runner dropped them as
+// kind=unit, and no verify step ever called them — the full run reported five checks that never
+// happened. Same family as QS-D1 and F-0012, one level deeper: not "a test outside every profile"
+// but "a test inside a profile that the profile does not execute".
+// The rule: a unit whose command is not a `bun` suite must be named in the `locks:` field of a
+// night-run step. That field is READ FROM night-run.ts, never copied here — a hand-copied table is
+// the next thing to drift away from the runner it claims to describe.
+if (testsDoc) {
+  const nightRunPath = join(repoRoot, "uitest", "src", "night-run.ts");
+  if (!existsSync(nightRunPath)) {
+    errors.push(`night-run.ts not found at ${nightRunPath} — unit execution cannot be checked`);
+  } else {
+    const nightRunSrc = await Bun.file(nightRunPath).text();
+    const runLocks = new Set(
+      [...nightRunSrc.matchAll(/locks:\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1])),
+    );
+    for (const t of testsDoc.tests ?? []) {
+      if (t.state !== "enabled" || t.kind !== "unit") continue;
+      if (/\bbun\b/.test(t.cmd ?? "")) continue; // rides `bun test` / `bun run test` in its repo's verify
+      if (!runLocks.has(t.id)) {
+        errors.push(`${t.id}: unit run by neither a bun verify suite nor a night-run step (F-0059) — cmd: ${t.cmd}`);
+      }
+    }
+    for (const id of runLocks) {
+      if (!testIds.has(id)) errors.push(`night-run.ts: a step locks unknown test ${id}`);
     }
   }
 }

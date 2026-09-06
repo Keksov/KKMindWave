@@ -48,6 +48,10 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
   project-store, кэш-манифест, fs-browser). Только скриптом: он выставляет `NO_PROXY` ДО старта
   процесса, а Bun читает прокси один раз — иначе тесты fs-browser падают на 502 (F-0012).
 - `GnauralCore` — `bun test ui server`.
+- `SpectrumCore` — пять pwsh-суит (`scripts/run-parity-tests.ps1 -Suite unit|golden|contract`,
+  `run-ensure-range-locks.ps1`, `run-kernel-locks.ps1`) — **условно**: только для шагов, трогающих
+  `SpectrumCore/` (решение владельца 2026-09-06, AGENTS.md п.6). В профилях `full`/`night` их гоняют
+  шаги `spectrum-*` ночного прогона; до 2026-09-06 их не запускал никто (F-0059).
 - Prefer driving the real app over trusting a green typecheck.
 
 Know what this routine is before you plan around it: there is **no CI** and **no ESLint** anywhere in
