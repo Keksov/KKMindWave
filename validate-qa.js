@@ -102,6 +102,42 @@ if (testsDoc) {
   }
 }
 
+// --- profiles ---------------------------------------------------------------------------------
+// Rules born of the SAME gap found TWICE (QA-D2, 2026-08-30 and 2026-09-06): a new lock is written
+// into whichever profile its author had in mind, and nobody re-checks the set relations by hand.
+// Both times the gap was found by recomputing, never by eye — so the recomputation belongs here.
+//   * a profile naming an unknown or non-enabled test is a lie about what a run covers;
+//   * `fast ⊆ full ⊆ night` is the owner's decision QA-D2: each wider profile must be a superset,
+//     or a lock silently drops out of the nightly run — that is how `night` fell 13 tests behind
+//     `full` in August and 8 more by September;
+//   * a non-unit test in NO profile never runs at all (QS-D1: T-22 stood outside profiles for half
+//     a year; T-97 was born orphaned on 2026-09-05). Units are exempt BY CONSTRUCTION — they ride
+//     every `bun test` in their repo's verify, which is why they legitimately have no profile.
+if (testsDoc) {
+  const profiles = testsDoc.profiles ?? {};
+  const enabledIds = new Set((testsDoc.tests ?? []).filter((t) => t.state === "enabled").map((t) => t.id));
+  for (const [name, ids] of Object.entries(profiles)) {
+    for (const id of ids) {
+      if (!testIds.has(id)) errors.push(`profile "${name}": unknown test ${id}`);
+      else if (!enabledIds.has(id)) errors.push(`profile "${name}": ${id} is not enabled`);
+    }
+  }
+  // Checked pairwise so the message names the offending pair, not just "containment broken".
+  for (const [narrow, wide] of [["fast", "full"], ["full", "night"]]) {
+    const wideSet = new Set(profiles[wide] ?? []);
+    const missing = (profiles[narrow] ?? []).filter((id) => !wideSet.has(id));
+    if (missing.length) {
+      errors.push(`profile "${wide}" must be a superset of "${narrow}" (QA-D2) — missing: ${missing.join(", ")}`);
+    }
+  }
+  const inSomeProfile = new Set(Object.values(profiles).flat());
+  for (const t of testsDoc.tests ?? []) {
+    if (t.state === "enabled" && t.kind !== "unit" && !inSomeProfile.has(t.id)) {
+      errors.push(`${t.id}: enabled ${t.kind} in no profile — it never runs (QS-D1)`);
+    }
+  }
+}
+
 // --- findings ---------------------------------------------------------------------------------
 const STATUSES = new Set(["new", "triage", "confirmed", "rejected", "planned", "fixed", "regressed"]);
 const VERDICTS = new Set(["bug", "by-design", "wontfix"]);
@@ -179,3 +215,20 @@ console.log(
     `(${JSON.stringify(byStatus)}), ${runsDoc?.runs?.length ?? 0} runs; all refs resolve; ` +
     `${openLocks} finding(s) awaiting a fix.`,
 );
+// The third leg of QA-D2 ("`fast` covers every invariant") is REPORTED, not enforced: four
+// invariants are legitimately uncovered today (two have no lock since July, QA-I49 has none by
+// decision, QA-I17's lock is not in the catalogue), so an error here would fail every run and be
+// muted within a week. A number that moves is the useful form: it should go DOWN, never up.
+if (testsDoc) {
+  const fastIds = new Set(testsDoc.profiles?.fast ?? []);
+  const covered = new Set();
+  for (const t of testsDoc.tests ?? []) {
+    if (t.state !== "enabled") continue;
+    // Units ride verify in every repo, so they count as covered wherever they are.
+    if (fastIds.has(t.id) || t.kind === "unit") for (const g of t.guards ?? []) covered.add(g);
+  }
+  const uncovered = [...invariants.keys()].filter((id) => !covered.has(id));
+  if (uncovered.length) {
+    console.log(`NOTE (QA-D2): ${uncovered.length} invariant(s) not covered by "fast" or a unit — ${uncovered.join(", ")}`);
+  }
+}
