@@ -41,12 +41,16 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
 
 ## Verify
 
-- `MindWaveCore/ui` — `bun run typecheck` (vue-tsc) and `bun run build` (quasar), plus the panel
-  layout-model suite: `bun test src/components/panel` (чистая модель дерева раскладки, PL-D9 —
-  обязателен для шагов, трогающих `src/components/panel/`).
-- `MindWaveCore/server` — `bun run test` (141 юнитов: version-log-store и его сквозной конформанс,
-  project-store, кэш-манифест, fs-browser). Только скриптом: он выставляет `NO_PROXY` ДО старта
-  процесса, а Bun читает прокси один раз — иначе тесты fs-browser падают на 502 (F-0012).
+- `MindWaveCore/ui` — `bun run typecheck` (vue-tsc) and `bun run build` (quasar), plus the whole
+  suite: **`bun test` без пути** (заведён ради модели раскладки панелей, PL-D9 — обязателен для
+  шагов, трогающих `ui/src/`). Путь в этой команде не пишем: до 2026-09-16 здесь стояла папка
+  `src/components/panel`, и `ui/src/components/tooltip/tooltip-place.test.ts` не запускал никто из
+  тех, кто следовал этой строке (QS-D2, F-0065). Теперь такое расхождение красит `validate-qa.js`.
+- `MindWaveCore/server` — `bun run test` (version-log-store и его сквозной конформанс, project-store,
+  кэш-манифест, fs-browser; счётчик тестов здесь не пишем — он стареет молча, дважды уже стоял
+  неверным, а актуальный печатает сам прогон). Только скриптом: он
+  выставляет `NO_PROXY` ДО старта процесса, а Bun читает прокси один раз — иначе тесты fs-browser
+  падают на 502 (F-0012).
 - `GnauralCore` — `bun test ui server`.
 - `SpectrumCore` — пять pwsh-суит (`scripts/run-parity-tests.ps1 -Suite unit|golden|contract`,
   `run-ensure-range-locks.ps1`, `run-kernel-locks.ps1`) — **условно**: только для шагов, трогающих

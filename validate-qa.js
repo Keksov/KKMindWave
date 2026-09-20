@@ -8,8 +8,9 @@
 //      an invariant) — otherwise a fixed bug has nothing stopping it from coming back;
 //   2. every cross-reference (finding -> invariant/test/plan, test -> invariant, run -> test) must
 //      resolve — a dangling id is a knowledge base lying to the next session.
-import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const dir = process.argv[2];
 if (!dir) {
@@ -145,26 +146,212 @@ if (testsDoc) {
 // happened. Same family as QS-D1 and F-0012, one level deeper: not "a test outside every profile"
 // but "a test inside a profile that the profile does not execute".
 // The rule: a unit whose command is not a `bun` suite must be named in the `locks:` field of a
-// night-run step. That field is READ FROM night-run.ts, never copied here — a hand-copied table is
-// the next thing to drift away from the runner it claims to describe.
-if (testsDoc) {
-  const nightRunPath = join(repoRoot, "uitest", "src", "night-run.ts");
-  if (!existsSync(nightRunPath)) {
-    errors.push(`night-run.ts not found at ${nightRunPath} — unit execution cannot be checked`);
-  } else {
-    const nightRunSrc = await Bun.file(nightRunPath).text();
-    const runLocks = new Set(
-      [...nightRunSrc.matchAll(/locks:\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1])),
-    );
-    for (const t of testsDoc.tests ?? []) {
-      if (t.state !== "enabled" || t.kind !== "unit") continue;
-      if (/\bbun\b/.test(t.cmd ?? "")) continue; // rides `bun test` / `bun run test` in its repo's verify
-      if (!runLocks.has(t.id)) {
-        errors.push(`${t.id}: unit run by neither a bun verify suite nor a night-run step (F-0059) — cmd: ${t.cmd}`);
+// verify step. That field is READ FROM the runner's own step list, never copied here — a
+// hand-copied table is the next thing to drift away from the runner it claims to describe.
+// Since F-0065 the steps are IMPORTED as values (uitest/src/verify-steps.ts) instead of being
+// scraped out of night-run.ts with a regex: the same principle, one level less fragile.
+const stepsPath = join(repoRoot, "uitest", "src", "verify-steps.ts");
+let runnerSteps = null;
+if (!existsSync(stepsPath)) {
+  errors.push(`verify-steps.ts not found at ${stepsPath} — test execution cannot be checked`);
+} else {
+  try {
+    const mod = await import(pathToFileURL(stepsPath).href);
+    runnerSteps = [...(mod.verifySteps ?? []), ...(mod.spectrumSteps ?? [])];
+  } catch (e) {
+    errors.push(`verify-steps.ts: cannot be imported — ${e.message}`);
+  }
+}
+
+if (testsDoc && runnerSteps) {
+  const runLocks = new Set(runnerSteps.flatMap((s) => s.locks ?? []));
+  for (const t of testsDoc.tests ?? []) {
+    if (t.state !== "enabled" || t.kind !== "unit") continue;
+    if (/\bbun\b/.test(t.cmd ?? "")) continue; // rides `bun test` / `bun run test` in its repo's verify
+    if (!runLocks.has(t.id)) {
+      errors.push(`${t.id}: unit run by neither a bun verify suite nor a verify step (F-0059) — cmd: ${t.cmd}`);
+    }
+  }
+  for (const id of runLocks) {
+    if (!testIds.has(id)) errors.push(`verify-steps.ts: a step locks unknown test ${id}`);
+  }
+}
+
+// --- and every test FILE must be executed by SOMETHING (F-0065, 2026-09-16) ---------------------
+// The check above starts from the catalogue and asks "is this lock run?". This one starts from the
+// disk and asks "is this file run?" — the question nobody was asking, and the one that found the
+// same gap by hand twice (F-0012: MindWaveCore/server outside verify, 11 silent reds; QS-D2:
+// tooltip-place.test.ts run by nothing). Each time the answer came from recomputing coverage,
+// never from reading the rules — so the recomputation belongs here, where it runs before every
+// docs(qa) commit and in every night run. (F-0059 is NOT in this family: SpectrumCore's locks are
+// .ps1 suites, which no `bun test` would ever match. They are held by the `locks:` check above.)
+//
+// Covered roots are DERIVED from the steps: `bun test` with no path covers the step's whole cwd,
+// `bun test a b` covers those subtrees, and `bun run test` is resolved through that package.json's
+// own script. WHAT THIS DOES NOT SEE, so nobody trusts it further than it reaches (reviewed
+// 2026-09-20; none of these is true of the workspace today, each is a latent hole):
+//   * bun's path filter is a SUBSTRING match, not a subtree — `bun test ui` also runs
+//     `tools/guitar.test.ts`. Coverage here is the narrower reading, so the error is loud, never
+//     silent;
+//   * bunfig.toml (`[test] root`, preload filters) is not read — there is none in the workspace;
+//   * a package.json whose `test` script is not a plain `bun test …` (a node runner, a chain of
+//     sub-scripts) yields no coverage at all: loud, and correct, because we cannot tell what it runs;
+//   * a repo reachable only through a path this scan cannot walk.
+let scannedTestFiles = null;
+if (runnerSteps) {
+  const win = process.platform === "win32";
+  const norm = (p) => (win ? resolve(p).toLowerCase() : resolve(p)); // Windows paths are case-blind
+  const argPaths = (args) => args.filter((a) => a.length > 0 && !a.startsWith("-"));
+  const bunTestPaths = (step) => {
+    if (step.cmd !== "bun") return null;
+    const [first, ...rest] = step.args;
+    if (first === "test") return argPaths(rest);
+    if (first !== "run" || rest[0] !== "test") return null;
+    // `bun run test` — ask the package.json what that script actually is.
+    const pkgPath = join(step.cwd, "package.json");
+    if (!existsSync(pkgPath)) return null;
+    let script;
+    try {
+      script = JSON.parse(readFileSync(pkgPath, "utf8")).scripts?.test ?? "";
+    } catch (e) {
+      errors.push(`${pkgPath}: unreadable, coverage of step "${step.id}" cannot be derived — ${e.message}`);
+      return null;
+    }
+    // A chained script is cut at the `&&`: only the segment that IS the bun run counts. A segment
+    // that changes directory moves the run somewhere this check cannot follow, so refuse to claim
+    // coverage rather than claim the whole package (that would be a silent false green).
+    const segments = script.split("&&").map((s) => s.trim());
+    const bunSeg = segments.find((s) => /(?:^|\s)(?:\S*bun(?:\.exe)?)\s+test\b/.test(s));
+    if (bunSeg === undefined) return null;
+    if (segments.some((s) => /(?:^|\s)cd\s/.test(s))) {
+      errors.push(`${pkgPath}: the "test" script changes directory — coverage of step "${step.id}" cannot be derived`);
+      return null;
+    }
+    const m = /(?:^|\s)(?:\S*bun(?:\.exe)?)\s+test\b(.*)$/.exec(bunSeg);
+    return m === null ? null : argPaths(m[1].trim().split(/\s+/));
+  };
+  // Computed ONCE per step: bunTestPaths can push an error (an unreadable package.json, a `cd` in
+  // the script), and calling it again for wideRoots below would report the same problem twice.
+  const stepPaths = new Map(runnerSteps.map((s) => [s, bunTestPaths(s)]));
+  const coveredRoots = [];
+  for (const step of runnerSteps) {
+    const paths = stepPaths.get(step);
+    if (paths === null) continue;
+    if (paths.length === 0) coveredRoots.push(norm(step.cwd));
+    else for (const p of paths) coveredRoots.push(norm(resolve(step.cwd, p)));
+  }
+
+  // Repos are found on disk, not read from workspace-repos.txt: that list is itself incomplete —
+  // SpectrumCore is an additional working directory and is not in it. Symlinks and NTFS junctions
+  // count: that is how a working copy gets mounted into the workspace on Windows, and `isDirectory`
+  // alone reports false for them — a whole repo would vanish from the scan without a word.
+  // The workspace root is a repo too — this very file lives in it. Leaving it out would put the
+  // blind spot inside the cure: a unit written for the validator itself would be run by nobody and
+  // noticed by nothing.
+  const workspaceDir = resolve(repoRoot, "..");
+  const repos = readdirSync(workspaceDir, { withFileTypes: true })
+    .filter((e) => (e.isDirectory() || e.isSymbolicLink()) && existsSync(join(workspaceDir, e.name, ".git")))
+    .map((e) => join(workspaceDir, e.name));
+  if (existsSync(join(workspaceDir, ".git"))) repos.unshift(workspaceDir);
+  // Bun's own default test matcher, so the question asked here is the one `bun test` answers.
+  const isTestFile = (f) => /(?:\.|_)(?:test|spec)\.(?:js|jsx|ts|tsx|mjs|cjs)$/.test(f);
+  // …and the places bun refuses to walk. A test file there is run by nobody even though it sits
+  // under a covered root, so it is an orphan, not a pass.
+  const unreachable = (rel) => rel.split("/").some((s) => s === "node_modules" || (s.startsWith(".") && s !== "."));
+  const orphans = [];
+  let scanned = 0;
+  for (const repo of repos) {
+    // `--others --exclude-standard` adds files not yet `git add`-ed: a test written a minute ago is
+    // exactly the one whose coverage nobody has thought about. quotePath off keeps non-ASCII names
+    // readable and resolvable instead of arriving as \320\272… escapes.
+    let ls;
+    try {
+      ls = Bun.spawnSync(["git", "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard"], { cwd: repo });
+    } catch (e) {
+      errors.push(`${repo}: cannot run git (${e.message}) — test file coverage cannot be checked`);
+      continue;
+    }
+    if (!ls.success) {
+      errors.push(`${repo}: git ls-files failed — test file coverage cannot be checked`);
+      continue;
+    }
+    for (const rel of ls.stdout.toString().split("\n")) {
+      if (!isTestFile(rel)) continue;
+      scanned += 1;
+      const abs = norm(resolve(repo, rel));
+      const covered = !unreachable(rel)
+        && coveredRoots.some((root) => abs === root || abs.startsWith(root + sep));
+      if (!covered) orphans.push(join(repo, rel).slice(workspaceDir.length + 1));
+    }
+  }
+  for (const o of orphans) {
+    errors.push(`test file run by nothing (F-0065): ${o} — no verify step's command reaches it`);
+  }
+  scannedTestFiles = scanned;
+  if (scanned === 0) {
+    // The check must not pass by finding nothing: a broken scan would be indistinguishable from
+    // a clean workspace, and this is a validator whose whole job is to notice absence.
+    errors.push(`no test files found in any repo — the coverage scan is broken, not the workspace`);
+  }
+
+  // --- and the RULES must not prescribe a narrower run than the runner performs -----------------
+  // The check above cannot see this, and this is the half that actually bit: in August the step
+  // already covered the whole folder, while AGENTS.md and CLAUDE.md named a subfolder — so every
+  // session that followed the written rule skipped a file, and every automated check stayed green
+  // (QS-D2, then F-0065). A rule file may not spell a `bun test <path>` that lands inside a step
+  // whose command deliberately has NO path. Write the path nowhere and there is nothing to age.
+  // A step counts as "runs the whole suite" whether it says so directly or through its package.json
+  // script — otherwise the rule is arbitrary: a path under MindWaveCore/ui would be caught and the
+  // same path under MindWaveCore/server (whose script IS a bare `bun test`) would not.
+  const wideRoots = runnerSteps
+    .filter((s) => (stepPaths.get(s) ?? null)?.length === 0)
+    .map((s) => resolve(s.cwd));
+  // Only a DIRECTORY argument narrows the procedure. Naming one file is a pointwise run of a single
+  // lock — legitimate, required by AGENTS.md п.7, and the form half the catalogue's `cmd` fields use.
+  const narrowerThanStep = (arg) => {
+    if (arg.startsWith("-")) return null;
+    for (const root of wideRoots) {
+      const target = resolve(root, arg);
+      if (norm(target) === norm(root) || !norm(target).startsWith(norm(root) + sep)) continue;
+      try {
+        if (statSync(target).isDirectory()) return root;
+      } catch {
+        // Not on disk: a path that does not resolve prescribes nothing checkable.
       }
     }
-    for (const id of runLocks) {
-      if (!testIds.has(id)) errors.push(`night-run.ts: a step locks unknown test ${id}`);
+    return null;
+  };
+  // `./bun.exe test` and doubled spaces are the same prescription; `\s+` also spans a line wrap.
+  const BUN_TEST = /(?:^|[\s(`])(?:\S*bun(?:\.exe)?)\s+test\s+([^\s`*)]+)/g;
+  for (const ruleFile of ["AGENTS.md", "CLAUDE.md"]) {
+    const rulePath = join(workspaceDir, ruleFile);
+    if (!existsSync(rulePath)) continue;
+    for (const m of readFileSync(rulePath, "utf8").matchAll(BUN_TEST)) {
+      const root = narrowerThanStep(m[1]);
+      if (root !== null) {
+        errors.push(
+          `${ruleFile}: prescribes "bun test ${m[1]}" inside ${root.slice(workspaceDir.length + 1)}, ` +
+            `whose verify step runs the whole suite with no path (F-0065) — a path here ages into a skipped test`,
+        );
+      }
+    }
+  }
+  // The catalogue is the third place the command is written down, and it drifts the same way — but
+  // ONLY the leading command is a prescription. Everything from the first "(" on is prose, and the
+  // prose is where a healthy entry SAYS it rides the wide suite ("входит в bun test ui server").
+  // Reading that sentence as a command would make the check punish the truth: measured on a
+  // simulated widening of the GnauralCore step, the whole-field read flagged 26 such sentences.
+  for (const t of testsDoc?.tests ?? []) {
+    if (t.state !== "enabled") continue;
+    const prescription = (t.cmd ?? "").split("(")[0];
+    for (const m of prescription.matchAll(BUN_TEST)) {
+      const root = narrowerThanStep(m[1]);
+      if (root !== null) {
+        errors.push(
+          `${t.id}: cmd prescribes "bun test ${m[1]}" inside ${root.slice(workspaceDir.length + 1)}, ` +
+            `whose verify step runs the whole suite with no path (F-0065)`,
+        );
+      }
     }
   }
 }
@@ -243,7 +430,8 @@ for (const f of findingsDoc?.findings ?? []) byStatus[f.status] = (byStatus[f.st
 const openLocks = (findingsDoc?.findings ?? []).filter((f) => f.status === "confirmed" || f.status === "planned").length;
 console.log(
   `OK: ${invariants.size} invariants, ${testIds.size} tests, ${findingIds.size} findings ` +
-    `(${JSON.stringify(byStatus)}), ${runsDoc?.runs?.length ?? 0} runs; all refs resolve; ` +
+    `(${JSON.stringify(byStatus)}), ${runsDoc?.runs?.length ?? 0} runs, ` +
+    `${scannedTestFiles ?? "?"} test files all reachable by a verify step; all refs resolve; ` +
     `${openLocks} finding(s) awaiting a fix.`,
 );
 // The third leg of QA-D2 ("`fast` covers every invariant") is REPORTED, not enforced: four
