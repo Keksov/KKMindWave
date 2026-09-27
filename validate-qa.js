@@ -240,6 +240,29 @@ if (runnerSteps) {
     if (paths.length === 0) coveredRoots.push(norm(step.cwd));
     else for (const p of paths) coveredRoots.push(norm(resolve(step.cwd, p)));
   }
+  // NP7.8 (NP-D34): a lock that plays sound through the default device runs only under an explicit
+  // env flag, and a file gated by it is SKIPPED, not failed, when the flag is missing — a green run
+  // that checked nothing. So "run by something" is not enough for such a file: some step that
+  // reaches it must also carry the flag. The flag name is imported from the gate module itself, not
+  // copied here; a gated file is recognised by importing that module.
+  const audioGatePath = join(resolve(repoRoot, ".."), "GnauralCore", "server", "gnaural-audio-locks.ts");
+  let audioEnv = null;
+  if (existsSync(audioGatePath)) {
+    try {
+      audioEnv = (await import(pathToFileURL(audioGatePath).href)).AUDIO_LOCKS_ENV ?? null;
+    } catch (e) {
+      errors.push(`${audioGatePath}: cannot be imported — audio lock coverage cannot be checked (${e.message})`);
+    }
+  }
+  const flaggedRoots = [];
+  if (audioEnv !== null) {
+    for (const step of runnerSteps) {
+      const paths = stepPaths.get(step);
+      if (paths === null || step.env?.[audioEnv] !== "1") continue;
+      if (paths.length === 0) flaggedRoots.push(norm(step.cwd));
+      else for (const p of paths) flaggedRoots.push(norm(resolve(step.cwd, p)));
+    }
+  }
 
   // Repos are found on disk, not read from workspace-repos.txt: that list is itself incomplete —
   // SpectrumCore is an additional working directory and is not in it. Symlinks and NTFS junctions
@@ -282,6 +305,10 @@ if (runnerSteps) {
       const covered = !unreachable(rel)
         && coveredRoots.some((root) => abs === root || abs.startsWith(root + sep));
       if (!covered) orphans.push(join(repo, rel).slice(workspaceDir.length + 1));
+      else if (audioEnv !== null && /gnaural-audio-locks/.test(readFileSync(resolve(repo, rel), "utf8"))
+        && !flaggedRoots.some((root) => abs === root || abs.startsWith(root + sep))) {
+        errors.push(`audio lock skipped by every run (NP-D34): ${join(repo, rel).slice(workspaceDir.length + 1)} — no verify step that reaches it sets ${audioEnv}=1`);
+      }
     }
   }
   for (const o of orphans) {

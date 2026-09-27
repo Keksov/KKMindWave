@@ -266,14 +266,21 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    `verify-steps.ts`, а не про выбор набора координатором для одной правки.
    Основание: 2026-09-22 на правку одного условия показа в диалоге «Новый» координатор прогнал всю
    цепочку, включая сервер и движок, и владелец услышал в наушниках, как тесты играют звук.
-6b. **Замки, играющие звук, не запускаются без нужды.** Четыре файла GnauralCore гоняют настоящий
-   `Gnaural.exe` через звуковое устройство по умолчанию: `server/gnaural-start-cancel.test.ts`
-   (за прогон играет двадцать раз), `server/gnaural-stdin-latency.test.ts`,
-   `server/gnaural-stop-refusal.test.ts`, `server/gnaural-stop-start-window.test.ts`. Их место —
-   шаги, трогающие движок, сессию воспроизведения или `GnauralCore/server`, плюс ночной прогон и
-   полная цепочка PAUSE. Пока отдельного переключателя у них нет, правило 6a уже держит их в
-   стороне от правок интерфейса; при правке сервера они идут вместе с `bun test server`.
-   Их же красное с «Pa_OpenDefaultStream failed: Unanticipated host error» — состояние машины, а не
+6b. **Звуковые замки — только по флагу `GNAURAL_AUDIO_TESTS=1`** (NP-D34, NP-D43). Настоящий
+   `Gnaural.exe` открывает звуковое устройство по умолчанию в одном файле наборов —
+   `GnauralCore/server/gnaural-start-cancel.test.ts` (33 запуска звука за прогон; сверено
+   2026-09-27). Без флага весь его describe — `skip` со строкой «· …: звуковой замок пропущен» в
+   stderr (под Claude Code строк `(skip)` не видно — смотри счётчик `skip`). Флаг ставится на шагах,
+   трогающих движок, сессию воспроизведения или `GnauralCore/server`, на PAUSE (полная цепочка) и в
+   ночном прогоне (шаг `gnaural-tests` в `uitest/src/verify-steps.ts`, поле `env`; потерю флага там
+   красит `validate-qa.js`). Команда: bash `GNAURAL_AUDIO_TESTS=1 bun test ui server`; PowerShell
+   `$env:GNAURAL_AUDIO_TESTS='1'; try { bun test ui server } finally { Remove-Item Env:GNAURAL_AUDIO_TESTS }`
+   — иначе флаг останется в сессии. Звуковой ли файл, решает измерение, а не память: звук даёт только
+   `{"cmd":"start"}` к `Gnaural.exe --server` или `Gnaural.exe <файл>` без `-o`. Замки на
+   `gnaural-fake-engine` (stop-refusal, stop-start-window) и `gnaural-stdin-latency` (только
+   `load`/`nope`) звука не играют и идут без флага. Новый звуковой замок подключается через
+   `GnauralCore/server/gnaural-audio-locks.ts`.
+   Красное с «Pa_OpenDefaultStream failed: Unanticipated host error» — состояние машины, а не
    дефект: смотреть устройство вывода по умолчанию (`Get-PnpDevice -Class AudioEndpoint`), не
    исправно ли оно только на бумаге (2026-09-18: отключённая гарнитура была по умолчанию).
 7. **Приёмочная проба фичи — это будущий тест: дай ей id в тот же день.** Всё, что проверяет
