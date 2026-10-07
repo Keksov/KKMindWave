@@ -198,6 +198,12 @@ if (testsDoc && runnerSteps) {
 //     sub-scripts) yields no coverage at all: loud, and correct, because we cannot tell what it runs;
 //   * a repo reachable only through a path this scan cannot walk.
 let scannedTestFiles = null;
+// Bun's own default test matcher, so the question asked here is the one `bun test` answers. Shared
+// with the type-coverage check below (F-0066): "a test" must mean the same file to both.
+const isTestFile = (f) => /(?:\.|_)(?:test|spec)\.(?:js|jsx|ts|tsx|mjs|cjs)$/.test(f);
+// Every matched test file with its absolute path — the type-coverage check below asks its own
+// question of the same list instead of walking the repos a second time.
+const scannedTestPaths = [];
 if (runnerSteps) {
   const win = process.platform === "win32";
   const norm = (p) => (win ? resolve(p).toLowerCase() : resolve(p)); // Windows paths are case-blind
@@ -276,8 +282,6 @@ if (runnerSteps) {
     .filter((e) => (e.isDirectory() || e.isSymbolicLink()) && existsSync(join(workspaceDir, e.name, ".git")))
     .map((e) => join(workspaceDir, e.name));
   if (existsSync(join(workspaceDir, ".git"))) repos.unshift(workspaceDir);
-  // Bun's own default test matcher, so the question asked here is the one `bun test` answers.
-  const isTestFile = (f) => /(?:\.|_)(?:test|spec)\.(?:js|jsx|ts|tsx|mjs|cjs)$/.test(f);
   // …and the places bun refuses to walk. A test file there is run by nobody even though it sits
   // under a covered root, so it is an orphan, not a pass.
   const unreachable = (rel) => rel.split("/").some((s) => s === "node_modules" || (s.startsWith(".") && s !== "."));
@@ -301,6 +305,7 @@ if (runnerSteps) {
     for (const rel of ls.stdout.toString().split("\n")) {
       if (!isTestFile(rel)) continue;
       scanned += 1;
+      scannedTestPaths.push(resolve(repo, rel));
       const abs = norm(resolve(repo, rel));
       const covered = !unreachable(rel)
         && coveredRoots.some((root) => abs === root || abs.startsWith(root + sep));
@@ -383,6 +388,154 @@ if (runnerSteps) {
   }
 }
 
+// --- and every UI test must be TYPE-checked as well (F-0066, QF-D2/QF-D10, 2026-10-07) ----------
+// `bun test` strips types without checking them, and MindWaveCore/ui/tsconfig.json excludes test
+// files — so until QF5 nothing type-checked test code at all, and 36 errors piled up unseen (stale
+// fixtures and doubles). QF5 added a second vue-tsc program for the tests (tsconfig.test.json). Being
+// RUN is held above; this holds being CHECKED, and it is derived, never copied: which programs the
+// `typecheck` script and the runner's steps reach is read from package.json and verify-steps.ts, and
+// which files a program holds is computed by the very TypeScript that vue-tsc runs on. It is loud on
+// each way the fix could quietly undo itself — the script loses its second pass, a mask narrows, a
+// test is born as `*.spec.ts` / `*.test.tsx` outside the mask, the runner drops the step.
+// Two places must reach the tests, because they are two procedures: `bun run typecheck` is what every
+// step's verify types by hand (CLAUDE.md/AGENTS.md), and the runner's steps are what the night
+// executes — where, by QF-D10, the test pass is a step of its own, non-fatal.
+// Not covered here: server-side tests (no UI tree) — their typecheck is a separate step (QF14).
+let typedTestFiles = null;
+if (runnerSteps && scannedTestFiles) {
+  const win = process.platform === "win32";
+  const norm = (p) => (win ? resolve(p).toLowerCase() : resolve(p));
+  const workspaceDir = resolve(repoRoot, "..");
+  const uiDir = join(repoRoot, "ui");
+  const pkgPath = join(uiDir, "package.json");
+  // The three UI trees whose code MindWaveCore/ui type-checks (the include of its tsconfig.json).
+  const uiRoots = [uiDir, join(workspaceDir, "GnauralCore", "ui"), join(workspaceDir, "BodyMonitorCore", "ui")].map(norm);
+  const uiTests = scannedTestPaths.filter((f) => uiRoots.some((root) => norm(f).startsWith(root + sep)));
+  const show = (f) => resolve(f).slice(workspaceDir.length + 1);
+  let scripts = null;
+  try {
+    scripts = JSON.parse(readFileSync(pkgPath, "utf8")).scripts ?? {};
+  } catch (e) {
+    errors.push(`${pkgPath}: unreadable, type coverage of tests cannot be checked (F-0066) — ${e.message}`);
+  }
+  let ts = null;
+  const tsPath = join(uiDir, "node_modules", "typescript", "lib", "typescript.js");
+  try {
+    ts = (await import(pathToFileURL(tsPath).href)).default;
+  } catch (e) {
+    errors.push(`${tsPath}: cannot be imported — type coverage of tests cannot be checked (F-0066): ${e.message}`);
+  }
+  if (scripts !== null && ts !== null) {
+    // The tsconfig files a package script type-checks: each `vue-tsc … [-p <cfg>]` segment of an `&&`
+    // chain, following `bun run <other script>`. Anything that could swallow an exit code (`;`, `||`,
+    // a pipe) is refused, not interpreted — a pass whose failure cannot fail the script is no pass.
+    const projectsOf = (aName, aSeen = new Set()) => {
+      const out = new Set();
+      if (aSeen.has(aName)) return out;
+      aSeen.add(aName);
+      const script = scripts[aName];
+      if (typeof script !== "string") return out;
+      if (/;|\|/.test(script)) {
+        errors.push(`${show(pkgPath)}: script "${aName}" chains with ; || or | — its exit code cannot be trusted, type coverage not derived (F-0066)`);
+        return out;
+      }
+      for (const segment of script.split("&&")) {
+        const words = segment.trim().split(/\s+/);
+        if (/^(?:\S*[\\/])?bun(?:\.exe)?$/.test(words[0] ?? "") && words[1] === "run" && words[2] !== undefined) {
+          for (const p of projectsOf(words[2], aSeen)) out.add(p);
+          continue;
+        }
+        const at = words.findIndex((w) => /(?:^|[\\/])vue-tsc(?:\.js)?$/.test(w));
+        if (at < 0) continue;
+        const rest = words.slice(at + 1);
+        const pAt = rest.findIndex((w) => w === "-p" || w === "--project");
+        out.add(resolve(uiDir, pAt >= 0 && rest[pAt + 1] !== undefined ? rest[pAt + 1] : "tsconfig.json"));
+      }
+      return out;
+    };
+    // The root files of one program, by the same config resolution vue-tsc performs (extends,
+    // include/exclude). Memoised: both procedures reach the same programs.
+    const programs = new Map();
+    const programOf = (aConfig) => {
+      if (programs.has(aConfig)) return programs.get(aConfig);
+      let result = null;
+      const unrecoverable = [];
+      const parsed = existsSync(aConfig)
+        ? ts.getParsedCommandLineOfConfigFile(aConfig, undefined, {
+            ...ts.sys,
+            onUnRecoverableConfigFileDiagnostic: (d) => unrecoverable.push(d),
+          })
+        : undefined;
+      if (parsed === undefined) {
+        errors.push(`${show(aConfig)}: tsconfig not found or unparsable — type coverage of tests cannot be derived (F-0066)`);
+      } else {
+        for (const d of [...unrecoverable, ...parsed.errors]) {
+          errors.push(`${show(aConfig)}: ${ts.flattenDiagnosticMessageText(d.messageText, " ")} (F-0066)`);
+        }
+        const types = parsed.options.types ?? [];
+        result = {
+          roots: parsed.fileNames,
+          files: new Set(parsed.fileNames.map(norm)),
+          bunTypes: types.some((t) => t === "bun" || t === "bun-types" || t === "@types/bun"),
+        };
+      }
+      programs.set(aConfig, result);
+      return result;
+    };
+    // Only a program WITH bun's types counts as checking a test: in the production program a test is a
+    // root too if its name escapes the exclude mask (`*.spec.ts` does), but there `bun:test` does not
+    // resolve, so it is not checked, it is broken — measured: without this filter a new `.spec.ts`
+    // counted as covered.
+    const requireTyped = (aWho, aProjects) => {
+      const files = new Set();
+      for (const p of aProjects) {
+        const program = programOf(p);
+        if (program?.bunTypes) for (const f of program.files) files.add(f);
+      }
+      const missing = uiTests.filter((f) => !files.has(norm(f)));
+      if (missing.length > 0 && missing.length === uiTests.length) {
+        errors.push(
+          `${aWho} type-checks none of the ${uiTests.length} UI test files (F-0066) — programs it reaches: ` +
+            `${[...aProjects].map(show).join(", ") || "none"}`,
+        );
+      } else {
+        for (const f of missing) {
+          errors.push(`${aWho} does not type-check ${show(f)} (F-0066) — no program it reaches holds the file; widen the test program's mask or rename the file`);
+        }
+      }
+      return missing.length === 0;
+    };
+    // 1) The hand-typed verify of every step: `bun run typecheck` in MindWaveCore/ui.
+    const manualOk = requireTyped(`${show(pkgPath)} script "typecheck"`, projectsOf("typecheck"));
+    // 2) The night: every runner step that runs a package script in MindWaveCore/ui.
+    const uiSteps = runnerSteps.filter((s) => norm(s.cwd) === norm(uiDir) && s.cmd === "bun" && s.args[0] === "run" && s.args[1] !== undefined);
+    const nightProjects = new Set(uiSteps.flatMap((s) => [...projectsOf(s.args[1])]));
+    const nightOk = requireTyped(`verify-steps.ts (MindWaveCore/ui steps: ${uiSteps.map((s) => s.id).join(", ") || "none"})`, nightProjects);
+    // 3) The other half of the same fix: production roots never get bun's types (Bun.*, its overrides
+    //    of fetch & co. would pass unseen in browser code). A program carrying them may hold only test
+    //    files and declarations as roots — the modules the tests import are checked there too, but as
+    //    imports, not as roots, and the production program checks them without bun first.
+    for (const [config, program] of programs) {
+      if (program === null) continue;
+      if (!program.bunTypes) {
+        // …and the mirror image: a test that is a root of a program WITHOUT bun's types is checked in
+        // the wrong environment (`bun:test` unresolved) — the production exclude mask has to follow
+        // the test program's include mask.
+        for (const f of program.roots.filter((r) => isTestFile(r))) {
+          errors.push(`${show(config)}: holds test file ${show(f)} without bun types (F-0066) — exclude it there, the test program checks it`);
+        }
+        continue;
+      }
+      const leaked = program.roots.filter((f) => !isTestFile(f) && !f.endsWith(".d.ts"));
+      for (const f of leaked.slice(0, 5)) {
+        errors.push(`${show(config)}: carries bun types yet has production root ${show(f)} (F-0066) — browser code would accept Bun.* unseen`);
+      }
+      if (leaked.length > 5) errors.push(`${show(config)}: …and ${leaked.length - 5} more production roots under bun types (F-0066)`);
+    }
+    if (manualOk && nightOk) typedTestFiles = uiTests.length;
+  }
+}
+
 // --- findings ---------------------------------------------------------------------------------
 const STATUSES = new Set(["new", "triage", "confirmed", "rejected", "planned", "fixed", "regressed"]);
 const VERDICTS = new Set(["bug", "by-design", "wontfix"]);
@@ -458,7 +611,8 @@ const openLocks = (findingsDoc?.findings ?? []).filter((f) => f.status === "conf
 console.log(
   `OK: ${invariants.size} invariants, ${testIds.size} tests, ${findingIds.size} findings ` +
     `(${JSON.stringify(byStatus)}), ${runsDoc?.runs?.length ?? 0} runs, ` +
-    `${scannedTestFiles ?? "?"} test files all reachable by a verify step; all refs resolve; ` +
+    `${scannedTestFiles ?? "?"} test files all reachable by a verify step, ` +
+    `${typedTestFiles ?? "?"} UI test files type-checked by typecheck and the night; all refs resolve; ` +
     `${openLocks} finding(s) awaiting a fix.`,
 );
 // The third leg of QA-D2 ("`fast` covers every invariant") is REPORTED, not enforced: four

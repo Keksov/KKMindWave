@@ -41,7 +41,10 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
 
 ## Verify
 
-- `MindWaveCore/ui` — `bun run typecheck` (vue-tsc) and `bun run build` (quasar), plus the whole
+- `MindWaveCore/ui` — `bun run typecheck` (vue-tsc в два прохода: `typecheck:app` — продакшен по
+  `tsconfig.json`, затем `typecheck:tests` — тесты трёх UI-деревьев по `tsconfig.test.json`, QF-D2/F-0066;
+  ночью это два шага, тестовый нефатальный — QF-D10; что каждый тест попал в тестовую программу, сверяет
+  `validate-qa.js`) and `bun run build` (quasar), plus the whole
   suite: **`bun test` без пути** (заведён ради модели раскладки панелей, PL-D9 — обязателен для
   шагов, трогающих `ui/src/`). Путь в этой команде не пишем: до 2026-09-16 здесь стояла папка
   `src/components/panel`, и `ui/src/components/tooltip/tooltip-place.test.ts` не запускал никто из
