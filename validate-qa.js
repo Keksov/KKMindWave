@@ -204,6 +204,10 @@ const isTestFile = (f) => /(?:\.|_)(?:test|spec)\.(?:js|jsx|ts|tsx|mjs|cjs)$/.te
 // Every matched test file with its absolute path — the type-coverage check below asks its own
 // question of the same list instead of walking the repos a second time.
 const scannedTestPaths = [];
+// …and, from the same walk, every TypeScript file under a repo's top-level `server/` — production and
+// tests alike: the code bun runs as the server, which the type-coverage check holds too (F-0089).
+const scannedServerPaths = [];
+const isServerTs = (rel) => /^server\/.+\.[cm]?tsx?$/.test(rel);
 if (runnerSteps) {
   const win = process.platform === "win32";
   const norm = (p) => (win ? resolve(p).toLowerCase() : resolve(p)); // Windows paths are case-blind
@@ -303,6 +307,7 @@ if (runnerSteps) {
       continue;
     }
     for (const rel of ls.stdout.toString().split("\n")) {
+      if (isServerTs(rel) && !unreachable(rel)) scannedServerPaths.push(resolve(repo, rel));
       if (!isTestFile(rel)) continue;
       scanned += 1;
       scannedTestPaths.push(resolve(repo, rel));
@@ -388,7 +393,7 @@ if (runnerSteps) {
   }
 }
 
-// --- and every UI test must be TYPE-checked as well (F-0066, QF-D2/QF-D10, 2026-10-07) ----------
+// --- and every UI test, and all server code, must be TYPE-checked as well (F-0066, F-0089) -------
 // `bun test` strips types without checking them, and MindWaveCore/ui/tsconfig.json excludes test
 // files — so until QF5 nothing type-checked test code at all, and 36 errors piled up unseen (stale
 // fixtures and doubles). QF5 added a second vue-tsc program for the tests (tsconfig.test.json). Being
@@ -400,123 +405,225 @@ if (runnerSteps) {
 // Two places must reach the tests, because they are two procedures: `bun run typecheck` is what every
 // step's verify types by hand (CLAUDE.md/AGENTS.md), and the runner's steps are what the night
 // executes — where, by QF-D10, the test pass is a step of its own, non-fatal.
-// Not covered here: server-side tests (no UI tree) — their typecheck is a separate step (QF14).
+// QF14 (F-0089, QF-D11): the server had the same hole, one level wider — production code AND tests of
+// MindWaveCore/server, GnauralCore/server and BodyMonitorCore/server were checked by nothing. Its
+// `typecheck` script existed, but ran `bun x tsc`: a download of whatever the registry serves (TypeScript
+// 7.0.2 on 2026-10-07, which rejected the tsconfig outright), and no verify step called it; once the
+// config let the pinned 5.7.3 run, it held 34 errors. The same machinery holds it now: `bun run typecheck` in
+// MindWaveCore/server and the runner's steps there must reach a program that holds every .ts under
+// every repo's top-level server/. What that set is, the DISK decides, not the server's tsconfig —
+// narrowing its include is exactly the failure to catch.
 let typedTestFiles = null;
+let typedServerFiles = null;
 if (runnerSteps && scannedTestFiles) {
   const win = process.platform === "win32";
   const norm = (p) => (win ? resolve(p).toLowerCase() : resolve(p));
   const workspaceDir = resolve(repoRoot, "..");
   const uiDir = join(repoRoot, "ui");
-  const pkgPath = join(uiDir, "package.json");
-  // The three UI trees whose code MindWaveCore/ui type-checks (the include of its tsconfig.json).
-  const uiRoots = [uiDir, join(workspaceDir, "GnauralCore", "ui"), join(workspaceDir, "BodyMonitorCore", "ui")].map(norm);
-  const uiTests = scannedTestPaths.filter((f) => uiRoots.some((root) => norm(f).startsWith(root + sep)));
+  const serverDir = join(repoRoot, "server");
   const show = (f) => resolve(f).slice(workspaceDir.length + 1);
-  let scripts = null;
-  try {
-    scripts = JSON.parse(readFileSync(pkgPath, "utf8")).scripts ?? {};
-  } catch (e) {
-    errors.push(`${pkgPath}: unreadable, type coverage of tests cannot be checked (F-0066) — ${e.message}`);
-  }
+  // Configs are resolved by the TypeScript pinned in MindWaveCore/ui — the checker both procedures
+  // run. Without it nothing below can be derived, so the refusal says exactly that, and how to fix it.
   let ts = null;
-  const tsPath = join(uiDir, "node_modules", "typescript", "lib", "typescript.js");
-  try {
-    ts = (await import(pathToFileURL(tsPath).href)).default;
-  } catch (e) {
-    errors.push(`${tsPath}: cannot be imported — type coverage of tests cannot be checked (F-0066): ${e.message}`);
+  const tsDir = join(uiDir, "node_modules", "typescript");
+  if (!existsSync(join(tsDir, "package.json"))) {
+    errors.push(
+      `${show(tsDir)} is not installed — run \`bun install\` in MindWaveCore/ui (init-dev.bat does it); ` +
+        `without it the type coverage of tests (F-0066) and of server code (F-0089) cannot be checked`,
+    );
+  } else {
+    try {
+      ts = (await import(pathToFileURL(join(tsDir, "lib", "typescript.js")).href)).default;
+    } catch (e) {
+      errors.push(`${show(tsDir)}: cannot be imported — type coverage cannot be checked (F-0066, F-0089): ${e.message}`);
+    }
   }
-  if (scripts !== null && ts !== null) {
-    // The tsconfig files a package script type-checks: each `vue-tsc … [-p <cfg>]` segment of an `&&`
-    // chain, following `bun run <other script>`. Anything that could swallow an exit code (`;`, `||`,
-    // a pipe) is refused, not interpreted — a pass whose failure cannot fail the script is no pass.
-    const projectsOf = (aName, aSeen = new Set()) => {
-      const out = new Set();
-      if (aSeen.has(aName)) return out;
-      aSeen.add(aName);
-      const script = scripts[aName];
-      if (typeof script !== "string") return out;
-      if (/;|\|/.test(script)) {
-        errors.push(`${show(pkgPath)}: script "${aName}" chains with ; || or | — its exit code cannot be trusted, type coverage not derived (F-0066)`);
-        return out;
+  // Every refusal below is reported ONCE, however many procedures reach the same script (R2-3 of the
+  // QF5 review: the chain refusal used to print twice, once per procedure).
+  const reported = new Set();
+  const once = (aKey, aMessage) => {
+    if (reported.has(aKey)) return;
+    reported.add(aKey);
+    errors.push(aMessage);
+  };
+  const scriptsCache = new Map();
+  const scriptsOf = (aPkgDir) => {
+    if (!scriptsCache.has(aPkgDir)) {
+      let scripts = null;
+      try {
+        scripts = JSON.parse(readFileSync(join(aPkgDir, "package.json"), "utf8")).scripts ?? {};
+      } catch (e) {
+        errors.push(`${show(join(aPkgDir, "package.json"))}: unreadable, type coverage cannot be checked (F-0066, F-0089) — ${e.message}`);
       }
-      for (const segment of script.split("&&")) {
-        const words = segment.trim().split(/\s+/);
-        if (/^(?:\S*[\\/])?bun(?:\.exe)?$/.test(words[0] ?? "") && words[1] === "run" && words[2] !== undefined) {
-          for (const p of projectsOf(words[2], aSeen)) out.add(p);
-          continue;
-        }
-        const at = words.findIndex((w) => /(?:^|[\\/])vue-tsc(?:\.js)?$/.test(w));
-        if (at < 0) continue;
-        const rest = words.slice(at + 1);
-        const pAt = rest.findIndex((w) => w === "-p" || w === "--project");
-        out.add(resolve(uiDir, pAt >= 0 && rest[pAt + 1] !== undefined ? rest[pAt + 1] : "tsconfig.json"));
-      }
+      scriptsCache.set(aPkgDir, scripts);
+    }
+    return scriptsCache.get(aPkgDir);
+  };
+  // The tsconfig files a package script type-checks: each `&&` segment whose COMMAND is the checker,
+  // following `bun run <other script>`. The command is the first word after `KEY=val` prefixes, never
+  // a word further on (R2-1 of the QF5 review: `echo vue-tsc --noEmit -p tsconfig.test.json` passed for
+  // a check). It counts in two forms: the bare name, when the package has it installed (`bun run` puts
+  // its node_modules/.bin first), and an interpreter running the checker by path from an install
+  // (`./bun.exe ../ui/node_modules/typescript/bin/tsc` — the server's form, F-0089). A checker run
+  // through bunx / `bun x` / npx is a download, not the pinned install — refused, never counted: that
+  // is how the server's check came to run TypeScript 7. Anything that could swallow an exit code
+  // (`;`, `||`, a pipe) is refused, not interpreted — a pass whose failure cannot fail the script is no
+  // pass.
+  const BUN = /^(?:\S*[\\/])?bun(?:\.exe)?$/;
+  const INTERPRETER = /^(?:\S*[\\/])?(?:bun|node)(?:\.exe)?$/;
+  const CHECKER = /^(?:vue-tsc|tsc)$/;
+  const CHECKER_PATH = /(?:^|[\\/])(?:vue-tsc|tsc)(?:\.c?js)?$/;
+  const FETCHER = /^(?:\S*[\\/])?(?:bunx|npx|pnpx)(?:\.exe|\.cmd)?$/;
+  const projectsOf = (aPkgDir, aName, aSeen = new Set()) => {
+    const out = new Set();
+    const key = `${norm(aPkgDir)}#${aName}`;
+    if (aSeen.has(key)) return out;
+    aSeen.add(key);
+    const scripts = scriptsOf(aPkgDir);
+    const script = scripts?.[aName];
+    if (typeof script !== "string") return out;
+    const who = `${show(join(aPkgDir, "package.json"))}: script "${aName}"`;
+    if (/;|\|/.test(script)) {
+      once(`${key}|chain`, `${who} chains with ; || or | — its exit code cannot be trusted, type coverage not derived (F-0066, F-0089)`);
       return out;
-    };
-    // The root files of one program, by the same config resolution vue-tsc performs (extends,
-    // include/exclude). Memoised: both procedures reach the same programs.
-    const programs = new Map();
-    const programOf = (aConfig) => {
-      if (programs.has(aConfig)) return programs.get(aConfig);
-      let result = null;
-      const unrecoverable = [];
-      const parsed = existsSync(aConfig)
-        ? ts.getParsedCommandLineOfConfigFile(aConfig, undefined, {
-            ...ts.sys,
-            onUnRecoverableConfigFileDiagnostic: (d) => unrecoverable.push(d),
-          })
-        : undefined;
-      if (parsed === undefined) {
-        errors.push(`${show(aConfig)}: tsconfig not found or unparsable — type coverage of tests cannot be derived (F-0066)`);
-      } else {
-        for (const d of [...unrecoverable, ...parsed.errors]) {
-          errors.push(`${show(aConfig)}: ${ts.flattenDiagnosticMessageText(d.messageText, " ")} (F-0066)`);
-        }
-        const types = parsed.options.types ?? [];
-        result = {
-          roots: parsed.fileNames,
-          files: new Set(parsed.fileNames.map(norm)),
-          bunTypes: types.some((t) => t === "bun" || t === "bun-types" || t === "@types/bun"),
-        };
+    }
+    for (const segment of script.split("&&")) {
+      const words = segment.trim().split(/\s+/);
+      while (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] ?? "")) words.shift();
+      const [cmd = "", second = ""] = words;
+      if (BUN.test(cmd) && second === "run" && words[2] !== undefined) {
+        for (const p of projectsOf(aPkgDir, words[2], aSeen)) out.add(p);
+        continue;
       }
-      programs.set(aConfig, result);
-      return result;
-    };
-    // Only a program WITH bun's types counts as checking a test: in the production program a test is a
-    // root too if its name escapes the exclude mask (`*.spec.ts` does), but there `bun:test` does not
-    // resolve, so it is not checked, it is broken — measured: without this filter a new `.spec.ts`
-    // counted as covered.
-    const requireTyped = (aWho, aProjects) => {
-      const files = new Set();
-      for (const p of aProjects) {
-        const program = programOf(p);
-        if (program?.bunTypes) for (const f of program.files) files.add(f);
-      }
-      const missing = uiTests.filter((f) => !files.has(norm(f)));
-      if (missing.length > 0 && missing.length === uiTests.length) {
-        errors.push(
-          `${aWho} type-checks none of the ${uiTests.length} UI test files (F-0066) — programs it reaches: ` +
-            `${[...aProjects].map(show).join(", ") || "none"}`,
-        );
-      } else {
-        for (const f of missing) {
-          errors.push(`${aWho} does not type-check ${show(f)} (F-0066) — no program it reaches holds the file; widen the test program's mask or rename the file`);
+      let args = null;
+      if (CHECKER.test(cmd)) {
+        const pkg = cmd === "tsc" ? "typescript" : "vue-tsc";
+        if (existsSync(join(aPkgDir, "node_modules", pkg, "package.json"))) args = words.slice(1);
+        else once(`${key}|${pkg}`, `${who} runs ${cmd}, but ${pkg} is not installed in ${show(join(aPkgDir, "node_modules"))} — whatever PATH holds would answer, not a pinned checker; not counted (F-0089)`);
+      } else if (INTERPRETER.test(cmd) && CHECKER_PATH.test(second)) {
+        if (existsSync(resolve(aPkgDir, second))) args = words.slice(2);
+        else once(`${key}|${second}`, `${who} runs ${second}, which does not exist — \`bun install\` where it should live; not counted (F-0089)`);
+      } else if (FETCHER.test(cmd) || (BUN.test(cmd) && second === "x")) {
+        const target = words.slice(BUN.test(cmd) ? 2 : 1).find((w) => !w.startsWith("-")) ?? "";
+        if (/^(?:vue-tsc|tsc|typescript)(?:@.*)?$/.test(target)) {
+          once(`${key}|fetch`, `${who} runs the checker through \`${BUN.test(cmd) ? "bun x" : cmd}\` — a download of whatever the registry serves, not the pinned install (F-0089: TypeScript 7, which rejected the tsconfig); not counted`);
         }
       }
-      return missing.length === 0;
-    };
+      if (args === null) continue;
+      // First word is not enough either (critic of QF14, nit 3): `tsc --version`, `--noCheck`,
+      // `--listFilesOnly` & co. exit 0 having checked no types. tsc reads options case-blind.
+      const noCheck = args.find((w, i) => /^(?:-v|--version|-h|-\?|--help|--all|--init|--showConfig|--listFilesOnly)$/i.test(w)
+        || (/^--noCheck$/i.test(w) && args[i + 1] !== "false"));
+      if (noCheck !== undefined) {
+        once(`${key}|nocheck`, `${who} runs the checker with ${noCheck}, which checks no types; not counted (F-0066, F-0089)`);
+        continue;
+      }
+      const pAt = args.findIndex((w) => w === "-p" || w === "--project");
+      let config = resolve(aPkgDir, pAt >= 0 && args[pAt + 1] !== undefined ? args[pAt + 1] : "tsconfig.json");
+      try {
+        if (statSync(config).isDirectory()) config = join(config, "tsconfig.json"); // `-p <dir>` means its tsconfig.json
+      } catch {
+        // Missing: programOf reports it.
+      }
+      out.add(config);
+    }
+    return out;
+  };
+  // The root files of one program, by the same config resolution the checker performs (extends,
+  // include/exclude). Memoised: both procedures reach the same programs.
+  const programs = new Map();
+  const programOf = (aConfig) => {
+    if (programs.has(aConfig)) return programs.get(aConfig);
+    let result = null;
+    const unrecoverable = [];
+    const parsed = existsSync(aConfig)
+      ? ts.getParsedCommandLineOfConfigFile(aConfig, undefined, {
+          ...ts.sys,
+          onUnRecoverableConfigFileDiagnostic: (d) => unrecoverable.push(d),
+        })
+      : undefined;
+    if (parsed === undefined) {
+      errors.push(`${show(aConfig)}: tsconfig not found or unparsable — type coverage cannot be derived (F-0066, F-0089)`);
+    } else {
+      for (const d of [...unrecoverable, ...parsed.errors]) {
+        errors.push(`${show(aConfig)}: ${ts.flattenDiagnosticMessageText(d.messageText, " ")} (F-0066, F-0089)`);
+      }
+      const types = parsed.options.types ?? [];
+      result = {
+        roots: parsed.fileNames,
+        files: new Set(parsed.fileNames.map(norm)),
+        bunTypes: types.some((t) => t === "bun" || t === "bun-types" || t === "@types/bun"),
+      };
+    }
+    programs.set(aConfig, result);
+    return result;
+  };
+  // Only a program WITH bun's types counts as checking a file here: both the UI tests and the server
+  // run under bun. In the UI production program a test is a root too if its name escapes the exclude
+  // mask (`*.spec.ts` does), but there `bun:test` does not resolve, so it is not checked, it is broken —
+  // measured: without this filter a new `.spec.ts` counted as covered.
+  const requireTyped = (aWho, aProjects, aFiles, aWhat, aTag, aHint) => {
+    const files = new Set();
+    for (const p of aProjects) {
+      const program = programOf(p);
+      if (program?.bunTypes) for (const f of program.files) files.add(f);
+    }
+    const missing = aFiles.filter((f) => !files.has(norm(f)));
+    if (missing.length > 0 && missing.length === aFiles.length) {
+      errors.push(
+        `${aWho} type-checks none of the ${aFiles.length} ${aWhat} (${aTag}) — programs it reaches: ` +
+          `${[...aProjects].map(show).join(", ") || "none"}`,
+      );
+    } else {
+      // Capped: a narrowed include drops a whole tree at once (48 files of GnauralCore/server, measured),
+      // and a list that long buries the other errors. The count still names the size of the hole.
+      for (const f of missing.slice(0, 10)) {
+        errors.push(`${aWho} does not type-check ${show(f)} (${aTag}) — no program it reaches holds the file; ${aHint}`);
+      }
+      if (missing.length > 10) errors.push(`${aWho} …and ${missing.length - 10} more ${aWhat} it does not type-check (${aTag})`);
+    }
+    return missing.length === 0;
+  };
+  // The runner's steps that run a package script in a given package directory.
+  const nightProjectsOf = (aPkgDir) => {
+    const steps = runnerSteps.filter((s) => norm(s.cwd) === norm(aPkgDir) && s.cmd === "bun" && s.args[0] === "run" && s.args[1] !== undefined);
+    return { ids: steps.map((s) => s.id), projects: new Set(steps.flatMap((s) => [...projectsOf(aPkgDir, s.args[1])])) };
+  };
+  if (ts !== null) {
+    // ---- UI tests (F-0066) ----
+    // The UI trees: MindWaveCore/ui itself and every tree its PRODUCTION program includes, derived from
+    // the include of ui/tsconfig.json (R2-2 of the QF5 review: a hand-typed list would let a fourth
+    // UI module's tests slip by unrequired — the F-0065 family again). A pattern's tree is its part
+    // before the first wildcard; a plain file pattern (env.d.ts) contributes its directory.
+    const uiConfig = join(uiDir, "tsconfig.json");
+    const uiInclude = ts.readConfigFile(uiConfig, ts.sys.readFile).config?.include;
+    const uiTrees = new Set([norm(uiDir)]);
+    if (!Array.isArray(uiInclude) || uiInclude.length === 0) {
+      errors.push(`${show(uiConfig)}: no include list — the UI trees whose tests must be type-checked cannot be derived (F-0066)`);
+    } else {
+      for (const pattern of uiInclude) {
+        const parts = String(pattern).split(/[\\/]/);
+        const wild = parts.findIndex((s) => /[*?[{]/.test(s));
+        uiTrees.add(norm(resolve(uiDir, ...(wild < 0 ? parts.slice(0, -1) : parts.slice(0, wild)))));
+      }
+    }
+    const uiTests = scannedTestPaths.filter((f) => [...uiTrees].some((root) => norm(f).startsWith(root + sep)));
+    const uiHint = "widen the test program's mask or rename the file";
     // 1) The hand-typed verify of every step: `bun run typecheck` in MindWaveCore/ui.
-    const manualOk = requireTyped(`${show(pkgPath)} script "typecheck"`, projectsOf("typecheck"));
+    const uiManual = projectsOf(uiDir, "typecheck");
+    const manualOk = requireTyped(`${show(join(uiDir, "package.json"))} script "typecheck"`, uiManual, uiTests, "UI test files", "F-0066", uiHint);
     // 2) The night: every runner step that runs a package script in MindWaveCore/ui.
-    const uiSteps = runnerSteps.filter((s) => norm(s.cwd) === norm(uiDir) && s.cmd === "bun" && s.args[0] === "run" && s.args[1] !== undefined);
-    const nightProjects = new Set(uiSteps.flatMap((s) => [...projectsOf(s.args[1])]));
-    const nightOk = requireTyped(`verify-steps.ts (MindWaveCore/ui steps: ${uiSteps.map((s) => s.id).join(", ") || "none"})`, nightProjects);
-    // 3) The other half of the same fix: production roots never get bun's types (Bun.*, its overrides
-    //    of fetch & co. would pass unseen in browser code). A program carrying them may hold only test
-    //    files and declarations as roots — the modules the tests import are checked there too, but as
-    //    imports, not as roots, and the production program checks them without bun first.
-    for (const [config, program] of programs) {
-      if (program === null) continue;
+    const uiNight = nightProjectsOf(uiDir);
+    const nightOk = requireTyped(`verify-steps.ts (MindWaveCore/ui steps: ${uiNight.ids.join(", ") || "none"})`, uiNight.projects, uiTests, "UI test files", "F-0066", uiHint);
+    // 3) The other half of the same fix: UI production roots never get bun's types (Bun.*, its
+    //    overrides of fetch & co. would pass unseen in browser code). A UI program carrying them may
+    //    hold only test files and declarations as roots — the modules the tests import are checked
+    //    there too, but as imports, not as roots, and the production program checks them without bun
+    //    first. (The server's program carries bun's types by right — bun IS its runtime — so this
+    //    looks at the programs the UI procedures reach, and at nothing else.)
+    for (const config of new Set([...uiManual, ...uiNight.projects])) {
+      const program = programs.get(config);
+      if (program === null || program === undefined) continue;
       if (!program.bunTypes) {
         // …and the mirror image: a test that is a root of a program WITHOUT bun's types is checked in
         // the wrong environment (`bun:test` unresolved) — the production exclude mask has to follow
@@ -533,6 +640,32 @@ if (runnerSteps && scannedTestFiles) {
       if (leaked.length > 5) errors.push(`${show(config)}: …and ${leaked.length - 5} more production roots under bun types (F-0066)`);
     }
     if (manualOk && nightOk) typedTestFiles = uiTests.length;
+
+    // ---- server code, production and tests (F-0089) ----
+    if (scannedServerPaths.length === 0) {
+      // Same rule as the test scan: a check that finds nothing must not pass by finding nothing.
+      errors.push(`no .ts files found under any repo's server/ — the scan is broken, not the workspace (F-0089)`);
+    } else {
+      const serverHint = "widen the include of MindWaveCore/server/tsconfig.json";
+      const serverManualOk = requireTyped(
+        `${show(join(serverDir, "package.json"))} script "typecheck"`,
+        projectsOf(serverDir, "typecheck"),
+        scannedServerPaths,
+        "server .ts files",
+        "F-0089",
+        serverHint,
+      );
+      const serverNight = nightProjectsOf(serverDir);
+      const serverNightOk = requireTyped(
+        `verify-steps.ts (MindWaveCore/server steps: ${serverNight.ids.join(", ") || "none"})`,
+        serverNight.projects,
+        scannedServerPaths,
+        "server .ts files",
+        "F-0089",
+        serverHint,
+      );
+      if (serverManualOk && serverNightOk) typedServerFiles = scannedServerPaths.length;
+    }
   }
 }
 
@@ -612,7 +745,8 @@ console.log(
   `OK: ${invariants.size} invariants, ${testIds.size} tests, ${findingIds.size} findings ` +
     `(${JSON.stringify(byStatus)}), ${runsDoc?.runs?.length ?? 0} runs, ` +
     `${scannedTestFiles ?? "?"} test files all reachable by a verify step, ` +
-    `${typedTestFiles ?? "?"} UI test files type-checked by typecheck and the night; all refs resolve; ` +
+    `${typedTestFiles ?? "?"} UI test files and ${typedServerFiles ?? "?"} server .ts files type-checked by typecheck and the night; ` +
+    `all refs resolve; ` +
     `${openLocks} finding(s) awaiting a fix.`,
 );
 // The third leg of QA-D2 ("`fast` covers every invariant") is REPORTED, not enforced: four

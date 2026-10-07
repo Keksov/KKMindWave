@@ -258,7 +258,11 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    требует п. 6 для изъятия набора). Правка только интерфейса модуля (`GnauralCore/ui`,
    `MindWaveCore/ui/src`) → тесты тронутых файлов, `bun test ui` модуля (`bun test` без пути для
    хоста), `bun run typecheck` и `bun run build`, и живая проба, если шаг её заводит или она читает
-   тронутое. Серверные наборы (`GnauralCore` → `bun test server`, `MindWaveCore/server` → `bun run
+   тронутое. **Вместе с `bun run typecheck` хоста всегда — и `bun run typecheck` в
+   `MindWaveCore/server`** (~3–4 с, звука нет; QF14, слово владельца 2026-10-07 «Да: server typecheck
+   вместе с ui typecheck»): серверная программа тянет модули `GnauralCore/ui` и общий протокол, и смену
+   их API, ломающую серверного потребителя, ловит только она (замер критика QF14: хост 0 ошибок,
+   сервер +20). Серверные наборы (`GnauralCore` → `bun test server`, `MindWaveCore/server` → `bun run
    test`) — когда тронуты сервер, движок, общий протокол (`SharedPasCore/ts/protocol.ts`) или
    паскалевский `cli/`. **Полная цепочка всех наборов обязательна** на каждом PAUSE-шаге и в ночном
    прогоне — именно она не даёт набору снова сгнить вне процедуры, как F-0012. Это не противоречит

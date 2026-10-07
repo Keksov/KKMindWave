@@ -53,7 +53,11 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
   кэш-манифест, fs-browser; счётчик тестов здесь не пишем — он стареет молча, дважды уже стоял
   неверным, а актуальный печатает сам прогон). Только скриптом: он
   выставляет `NO_PROXY` ДО старта процесса, а Bun читает прокси один раз — иначе тесты fs-browser
-  падают на 502 (F-0012).
+  падают на 502 (F-0012). Также **`bun run typecheck`** в `MindWaveCore/server`: tsc 5.7.3 из
+  `ui/node_modules` по пути, без bunx и сети; одна программа — продакшен и тесты `server/` трёх репо
+  (MindWaveCore, GnauralCore, BodyMonitorCore), F-0089/QF-D11; гонять вместе с typecheck хоста
+  (AGENTS.md п. 6a). Что каждый их `.ts` в программе и что шаг `server-typecheck` есть ночью, сверяет
+  `validate-qa.js`.
 - `GnauralCore` — `bun test ui server`; звуковой замок `gnaural-start-cancel` без
   `GNAURAL_AUDIO_TESTS=1` пропускается — когда флаг ставить, решает AGENTS.md п. 6b.
 - `SpectrumCore` — пять pwsh-суит (`scripts/run-parity-tests.ps1 -Suite unit|golden|contract`,
