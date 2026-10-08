@@ -19,14 +19,22 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
 - `SharedPasCore` — shared TS types (`ts/protocol.ts`, imported via the `@protocol` alias).
 - `HostKitCore` — the shared shell and build kit of the hosts (plan `gnauralcity`, GCY-D2): since
   GCY1.3 it holds `@panel` (`ui/panel`, with the `panel.*` locales) and `@tooltip` (`ui/tooltip`);
-  the panel framework takes its key prefix from the host (`configurePanelKit`, MindWave's boot file
-  `ui/src/boot/panel-kit.ts`). Since GCY1.4, behind the `@hostkit` alias (`ui/`): the ws transport
+  the shell takes its key prefix from the host — since GCY1.5 one setting for the panel framework
+  and the language key, `configureHostKeys` (`ui/app/host-keys.ts`; `configurePanelKit` is a thin
+  entry into it), set in MindWave's first boot file `ui/src/boot/panel-kit.ts`. Since GCY1.4, behind
+  the `@hostkit` alias (`ui/`): the ws transport
   (`ui/ws/ws.ts` — no module protocols; modules register their answered types and prefix channels
   and their own event handlers when their plugin is installed, in MindWave's boot file
   `ui/src/boot/module-plugins.ts`, whose install order IS the dispatch order), the module registry and
   i18n merge (`ui/app/module-registry.ts`, `ui/app/app-messages.ts` — a host must give `app.title`),
-  and the detached-panel page and route (`ui/app/PanelHostPage.vue`, `panelHostRoute`). The other
-  parts arrive by their own move steps.
+  and the detached-panel page and route (`ui/app/PanelHostPage.vue`, `panelHostRoute`). Since GCY1.5
+  the shell services and the bare layout (`ui/shell/`): `ShellLayout.vue` (`q-layout` +
+  `q-page-container` with `router-view`, an optional `header` slot; mounts the "Bun actions" dialog and
+  the connection-lost banner), `ShellConnectionIndicator.vue` (Ctrl+click opens the dialog),
+  `ShellLanguageSelect.vue`, the admin client `admin-api.ts` (built-ins `build-ui`, `restart-bun`; a host
+  adds its own actions — MindWave's `restart-exe` — through `bun-actions.ts`), with their
+  `common.*`/`language.*` locales in `ui/shell/locales`. MindWave's `ui/layouts/MainLayout.vue` (tabs,
+  BodyMonitor.exe indicator) is assembled from them. The other parts arrive by their own move steps.
 - `BodyMonitorCore`, `VendorsCore`, `SpectrumCore`.
 
 `hosts.json` (workspace root) is the host registry (GCY-D32): one entry per host — ui/server
