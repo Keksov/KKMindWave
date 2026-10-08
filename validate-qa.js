@@ -451,10 +451,59 @@ if (runnerSteps) {
   const wideRoots = runnerSteps
     .filter((s) => (stepPaths.get(s) ?? null)?.length === 0)
     .map((s) => resolve(s.cwd));
+  // A prescription names no directory of its own, so it is read against every wide root — and since
+  // GCY1.3 two repos share a top-level name: HostKitCore/ui (wide: `bun test` with no path) and
+  // GnauralCore/ui (its step's own path, `bun test ui server`). Read against HostKitCore, GnauralCore's
+  // own command — written in both rule files — would be flagged as narrowing HostKitCore. The TEXT
+  // says whose command it is: the repo named closest before the path (within REPO_CONTEXT_CHARS, the
+  // command itself included — `GNAURAL_AUDIO_TESTS=1 bun test ui server`; a repo counts by its folder
+  // name or that name without "Core", case-blind). Justified, and not judged, is exactly one case: that
+  // nearest repo is the repo of a NARROWED step, and the path lies, on disk, inside what that step
+  // itself covers — then the text is spelling that step's command. A path with no repo named before it,
+  // or with another repo nearer («`HostKitCore` — `bun test ui`»), is judged as before against every
+  // wide root, so the collision gives nothing away: an ambiguous rule is fixed by naming the repo next
+  // to the command, never by widening the window.
+  const REPO_CONTEXT_CHARS = 120;
+  const repoOfDir = (aDir) => resolve(aDir).slice(workspaceDir.length + 1).split(/[\\/]/)[0] ?? "";
+  const repoAliases = repos
+    .filter((r) => norm(r) !== norm(workspaceDir))
+    .map((r) => {
+      const name = r.slice(workspaceDir.length + 1);
+      const short = name.replace(/core$/i, "");
+      return { repo: name.toLowerCase(), aliases: [...new Set([name, short].filter((a) => a.length >= 4).map((a) => a.toLowerCase()))] };
+    });
+  /** The repo named nearest before `aEnd` in `aText`, looking back REPO_CONTEXT_CHARS; null if none. */
+  const nearestRepo = (aText, aEnd) => {
+    const from = Math.max(0, aEnd - REPO_CONTEXT_CHARS);
+    const window = aText.slice(from, aEnd).toLowerCase();
+    let best = null;
+    let bestAt = -1;
+    for (const { repo, aliases } of repoAliases) {
+      for (const alias of aliases) {
+        const at = window.lastIndexOf(alias);
+        if (at > bestAt) {
+          bestAt = at;
+          best = repo;
+        }
+      }
+    }
+    return best;
+  };
+  const narrowedCoverage = runnerSteps
+    .filter((s) => (stepPaths.get(s) ?? []).length > 0)
+    .map((s) => ({ cwd: s.cwd, repo: repoOfDir(s.cwd).toLowerCase(), roots: stepPaths.get(s).map((p) => norm(resolve(s.cwd, p))) }));
+  const justifiedByNamedRepo = (arg, aRepo) =>
+    aRepo !== null &&
+    narrowedCoverage.some(({ cwd, repo, roots }) => {
+      if (repo !== aRepo) return false;
+      const target = norm(resolve(cwd, arg));
+      return roots.some((root) => target === root || target.startsWith(root + sep)) && existsSync(target);
+    });
   // Only a DIRECTORY argument narrows the procedure. Naming one file is a pointwise run of a single
   // lock — legitimate, required by AGENTS.md п.7, and the form half the catalogue's `cmd` fields use.
-  const narrowerThanStep = (arg) => {
+  const narrowerThanStep = (arg, aText, aArgAt) => {
     if (arg.startsWith("-")) return null;
+    if (justifiedByNamedRepo(arg, nearestRepo(aText, aArgAt))) return null;
     for (const root of wideRoots) {
       const target = resolve(root, arg);
       if (norm(target) === norm(root) || !norm(target).startsWith(norm(root) + sep)) continue;
@@ -471,8 +520,9 @@ if (runnerSteps) {
   for (const ruleFile of ["AGENTS.md", "CLAUDE.md"]) {
     const rulePath = join(workspaceDir, ruleFile);
     if (!existsSync(rulePath)) continue;
-    for (const m of readFileSync(rulePath, "utf8").matchAll(BUN_TEST)) {
-      const root = narrowerThanStep(m[1]);
+    const text = readFileSync(rulePath, "utf8");
+    for (const m of text.matchAll(BUN_TEST)) {
+      const root = narrowerThanStep(m[1], text, m.index + m[0].length - m[1].length);
       if (root !== null) {
         errors.push(
           `${ruleFile}: prescribes "bun test ${m[1]}" inside ${root.slice(workspaceDir.length + 1)}, ` +
@@ -490,7 +540,7 @@ if (runnerSteps) {
     if (t.state !== "enabled") continue;
     const prescription = (t.cmd ?? "").split("(")[0];
     for (const m of prescription.matchAll(BUN_TEST)) {
-      const root = narrowerThanStep(m[1]);
+      const root = narrowerThanStep(m[1], prescription, m.index + m[0].length - m[1].length);
       if (root !== null) {
         errors.push(
           `${t.id}: cmd prescribes "bun test ${m[1]}" inside ${root.slice(workspaceDir.length + 1)}, ` +

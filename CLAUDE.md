@@ -17,8 +17,10 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
 - `GnauralCore` — the audio/editor UI module (`ui/`) plugged into MindWaveCore's Quasar app, plus its
   FPC `cli/` and `server/`.
 - `SharedPasCore` — shared TS types (`ts/protocol.ts`, imported via the `@protocol` alias).
-- `HostKitCore` — the shared shell and build kit of the hosts (plan `gnauralcity`, GCY-D2); no code
-  yet, each part arrives by its own move step.
+- `HostKitCore` — the shared shell and build kit of the hosts (plan `gnauralcity`, GCY-D2): since
+  GCY1.3 it holds `@panel` (`ui/panel`, with the `panel.*` locales) and `@tooltip` (`ui/tooltip`);
+  the panel framework takes its key prefix from the host (`configurePanelKit`, MindWave's boot file
+  `ui/src/boot/panel-kit.ts`). The other parts arrive by their own move steps.
 - `BodyMonitorCore`, `VendorsCore`, `SpectrumCore`.
 
 `hosts.json` (workspace root) is the host registry (GCY-D32): one entry per host — ui/server
@@ -48,11 +50,14 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
 ## Verify
 
 - `MindWaveCore/ui` — `bun run typecheck` (vue-tsc в два прохода: `typecheck:app` — продакшен по
-  `tsconfig.json`, затем `typecheck:tests` — тесты трёх UI-деревьев по `tsconfig.test.json`, QF-D2/F-0066;
+  `tsconfig.json`, затем `typecheck:tests` — тесты UI-деревьев хоста, GnauralCore, BodyMonitorCore и
+  HostKitCore по `tsconfig.test.json`, QF-D2/F-0066;
   ночью это два шага, тестовый нефатальный — QF-D10; что каждый тест попал в тестовую программу, сверяет
   `validate-qa.js`) and `bun run build` (quasar), plus the whole
-  suite: **`bun test` без пути** (заведён ради модели раскладки панелей, PL-D9 — обязателен для
-  шагов, трогающих `ui/src/`). Путь в этой команде не пишем: до 2026-09-16 здесь стояла папка
+  suite — с GCY1.3 в `HostKitCore`: **`bun test` без пути** там (заведён ради модели раскладки панелей,
+  PL-D9, и переехал вместе с panel и tooltip, слово владельца 2026-10-08 — обязателен для
+  шагов, трогающих `MindWaveCore/ui/src/` или `HostKitCore/`).
+  Путь в этой команде не пишем: до 2026-09-16 здесь стояла папка
   `src/components/panel`, и `ui/src/components/tooltip/tooltip-place.test.ts` не запускал никто из
   тех, кто следовал этой строке (QS-D2, F-0065). Теперь такое расхождение красит `validate-qa.js`.
 - `MindWaveCore/server` — `bun run test` (version-log-store и его сквозной конформанс, project-store,

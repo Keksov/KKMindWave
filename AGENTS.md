@@ -222,8 +222,11 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    ожидания (правка зеркальной точки циклического расписания, характеристики уже починенных
    дефектов) плюс тот самый прокси. Набор ценен — он проверяет ровно то, что владелец ловил
    руками: окно undo и redo-хвост после перезапуска, осиротевшие ветки, слияние.
-   С 2026-08-14 в verify входит и набор `MindWaveCore/ui` → **`bun test` без пути** — обязателен
-   для каждого шага, трогающего `ui/src/` (заведён ради panel-layout-tree, PL-D9; порог опущен с
+   С 2026-08-14 в verify входит и набор `MindWaveCore/ui` → **`bun test` без пути**; с GCY1.3
+   (2026-10-08, слово владельца «Набор едет с тестами») он гоняется в **`HostKitCore` → `bun test`
+   без пути**: все его тесты — panel и tooltip — переехали туда вместе со своим кодом. Обязателен
+   для каждого шага, трогающего `MindWaveCore/ui/src/` или `HostKitCore/` (заведён ради
+   panel-layout-tree, PL-D9; порог опущен с
    `ui/src/components/panel/` 2026-09-16 — папка в условии стареет ровно так же, как папка в
    команде). **Пути в этой команде не пишем.** До 2026-09-16 здесь стояла папка
    `src/components/panel`, и `ui/src/components/tooltip/tooltip-place.test.ts` не запускал НИКТО из
@@ -256,8 +259,9 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
 6a. **Состав проверки ШАГА — по тому, что шаг тронул; полный состав — на PAUSE и ночью** (слово
    владельца 2026-09-22: «Согласен с твоими предложениями» — это и есть отдельное слово, которого
    требует п. 6 для изъятия набора). Правка только интерфейса модуля (`GnauralCore/ui`,
-   `MindWaveCore/ui/src`) → тесты тронутых файлов, `bun test ui` модуля (`bun test` без пути для
-   хоста), `bun run typecheck` и `bun run build`, и живая проба, если шаг её заводит или она читает
+   `MindWaveCore/ui/src`, `HostKitCore/ui`) → тесты тронутых файлов, у модуля (`GnauralCore`) —
+   `bun test ui`, у хоста и оболочки — `bun test` без пути в `HostKitCore` (GCY1.3),
+   `bun run typecheck` и `bun run build` хоста, и живая проба, если шаг её заводит или она читает
    тронутое. **Вместе с `bun run typecheck` хоста всегда — и `bun run typecheck` в
    `MindWaveCore/server`** (~3–4 с, звука нет; QF14, слово владельца 2026-10-07 «Да: server typecheck
    вместе с ui typecheck»): серверная программа тянет модули `GnauralCore/ui` и общий протокол, и смену
@@ -335,8 +339,9 @@ uitest), а в дев-режиме след горит безусловно:
 ## UI: tooltips (Vue/Quasar)
 
 **All tooltips in the project go through ONE shared component** — `@tooltip/AppTooltip.vue`
-(`MindWaveCore/ui/src/components/tooltip/`), handed to every repo by the `@tooltip` Vite alias +
-`tsconfig` path, exactly like `@panel/PanelWindow.vue` (PW-D8). Import it from any repo:
+(`HostKitCore/ui/tooltip/` since GCY1.3), handed to every repo by the `@tooltip` Vite alias +
+`tsconfig` path (both set in `MindWaveCore/ui`: `quasar.config.ts`, `tsconfig.json`), exactly like
+`@panel/PanelWindow.vue` (PW-D8; `HostKitCore/ui/panel/`). Import it from any repo:
 
 ```ts
 import AppTooltip from '@tooltip/AppTooltip.vue'
