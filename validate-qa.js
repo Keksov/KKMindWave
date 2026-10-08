@@ -9,7 +9,7 @@
 //   2. every cross-reference (finding -> invariant/test/plan, test -> invariant, run -> test) must
 //      resolve — a dangling id is a knowledge base lying to the next session.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const dir = process.argv[2];
@@ -283,6 +283,60 @@ if (hosts !== null && runnerSteps) {
         `host "${h.id}" (hosts.json) is type-checked by no verify step — verify-steps.ts needs a step with cwd ${h.uiDir} ` +
           `running \`bun run typecheck:app\` or \`bun run typecheck\` (GCY-D32)`,
       );
+    }
+  }
+}
+// GCY1.6 (GCY-D17): a host built by the HostKitCore UI factory carries the pin of one copy of shared
+// libraries in two places — the vite aliases, derived from `hostUi` at build time, and the tsconfig
+// `paths` of its GENERATED tsconfig.hostkit.json, a file on disk that goes stale when the pin
+// (HostKitCore/ui/factory/pins.ts), the host's modulePins or its aliases change without a regeneration:
+// the bundle and the type check would then resolve the same import to different copies, silently.
+// Which hosts exist is the registry's data, so the check lives here and not in HostKitCore's tests —
+// HostKitCore imports no host (GCY-D1, GCY-D19). A host whose quasar.config.ts exports no `hostUi` is
+// not built by the factory and is not asked.
+if (hosts !== null) {
+  const writer = join(workspaceDir, "HostKitCore", "ui", "factory", "write-host-tsconfig.ts");
+  let factory = null;
+  for (const h of hosts) {
+    const configPath = join(h.uiAbs, "quasar.config.ts");
+    if (!existsSync(configPath)) continue;
+    let hostUi;
+    try {
+      hostUi = (await import(pathToFileURL(configPath).href)).hostUi;
+    } catch (e) {
+      errors.push(`host "${h.id}": ${h.uiDir}/quasar.config.ts cannot be imported — its generated tsconfig cannot be checked (${e.message}) (GCY-D17)`);
+      continue;
+    }
+    if (hostUi === undefined) continue;
+    if (factory === null) {
+      const factoryPath = join(workspaceDir, "HostKitCore", "ui", "factory", "host-tsconfig.ts");
+      try {
+        factory = await import(pathToFileURL(factoryPath).href);
+      } catch (e) {
+        errors.push(`${factoryPath}: cannot be imported — no host's generated tsconfig can be checked (${e.message}) (GCY-D17)`);
+        break;
+      }
+    }
+    const generated = join(h.uiAbs, factory.HOST_TSCONFIG_FILE);
+    const regenerate = `regenerate: cd ${h.uiDir} && bun ${relative(h.uiAbs, writer).replaceAll("\\", "/")} .`;
+    if (!existsSync(generated)) {
+      errors.push(`host "${h.id}": ${h.uiDir}/${factory.HOST_TSCONFIG_FILE} is missing — its type checker has no pin (GCY-D17); ${regenerate}`);
+      continue;
+    }
+    const onDisk = readFileSync(generated, "utf8").replace(/\r\n/g, "\n").split("\n");
+    const expected = factory.renderHostTsconfig(hostUi).split("\n");
+    const at = onDisk.findIndex((line, i) => line !== expected[i]);
+    const first = at >= 0 ? at : onDisk.length !== expected.length ? Math.min(onDisk.length, expected.length) : -1;
+    if (first >= 0) {
+      errors.push(
+        `host "${h.id}": ${h.uiDir}/${factory.HOST_TSCONFIG_FILE} is stale — it differs from what the HostKitCore factory ` +
+          `renders from hostUi at line ${first + 1} (on disk: ${JSON.stringify(onDisk[first] ?? "<end>")}, expected: ` +
+          `${JSON.stringify(expected[first] ?? "<end>")}); the bundle and the type check would pin different copies (GCY-D17); ${regenerate}`,
+      );
+    }
+    const tsconfigText = existsSync(join(h.uiAbs, "tsconfig.json")) ? readFileSync(join(h.uiAbs, "tsconfig.json"), "utf8") : "";
+    if (!new RegExp(`"extends"\\s*:\\s*"\\./${factory.HOST_TSCONFIG_FILE.replaceAll(".", "\\.")}"`).test(tsconfigText)) {
+      errors.push(`host "${h.id}": ${h.uiDir}/tsconfig.json does not extend ./${factory.HOST_TSCONFIG_FILE} — the generated pin reaches no program (GCY-D17)`);
     }
   }
 }

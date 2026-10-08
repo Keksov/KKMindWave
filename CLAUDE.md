@@ -34,7 +34,15 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   `ShellLanguageSelect.vue`, the admin client `admin-api.ts` (built-ins `build-ui`, `restart-bun`; a host
   adds its own actions — MindWave's `restart-exe` — through `bun-actions.ts`), with their
   `common.*`/`language.*` locales in `ui/shell/locales`. MindWave's `ui/layouts/MainLayout.vue` (tabs,
-  BodyMonitor.exe indicator) is assembled from them. The other parts arrive by their own move steps.
+  BodyMonitor.exe indicator) is assembled from them. Since GCY1.6 the host UI factory (`ui/factory/`,
+  GCY-D17): MindWave's `ui/quasar.config.ts` is `export const hostUi` + `export default
+  hostQuasarConfig(hostUi)`; the pin of one copy of vue/pinia/vue-i18n/vue-router/quasar
+  (`ui/factory/pins.ts`) and of the modules' libraries (`hostUi.modulePins`) feeds both the vite aliases
+  and the GENERATED `MindWaveCore/ui/tsconfig.hostkit.json` (`paths`; extends
+  `ui/factory/tsconfig.base.json`), which `ui/tsconfig.json` extends — change `hostUi`, then run
+  `bun ../../HostKitCore/ui/factory/write-host-tsconfig.ts .` in `MindWaveCore/ui`; `validate-qa.js`
+  reddens while it is stale (for every host of `hosts.json`). The other parts arrive by their own move
+  steps.
 - `BodyMonitorCore`, `VendorsCore`, `SpectrumCore`.
 
 `hosts.json` (workspace root) is the host registry (GCY-D32): one entry per host — ui/server
