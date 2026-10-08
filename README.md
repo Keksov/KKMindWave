@@ -10,7 +10,10 @@ Workspace folders:
 - `GnauralCore`
 - `SharedPasCore`
 - `VendorsCore`
-- `SpectrumCore`
+- `SpectrumCore` (default branch `master`, the only repo not on `main`)
+- `HostKitCore` — the shared shell and build kit of the hosts (plan `gnauralcity`); filled step by step, no code yet
+
+Host registry: `hosts.json` lists the hosts — the products built from HostKitCore and the modules (today one: MindWave): their ui/server folders, user-data root name and main route. `validate-qa.js` requires every listed host to have build and typecheck steps in `MindWaveCore/uitest/src/verify-steps.ts` and type-checks the UI tests of each.
 
 Bootstrap on Windows x64:
 1. Open a terminal in the repository root.

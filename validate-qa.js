@@ -18,6 +18,9 @@ if (!dir) {
   process.exit(2);
 }
 const repoRoot = resolve(dir, "..", "..");
+const workspaceDir = resolve(repoRoot, "..");
+const win = process.platform === "win32";
+const norm = (p) => (win ? resolve(p).toLowerCase() : resolve(p)); // Windows paths are case-blind
 const errors = [];
 const readJson = async (name) => {
   const path = join(dir, name);
@@ -177,6 +180,113 @@ if (testsDoc && runnerSteps) {
   }
 }
 
+// --- the host registry: every host is built and type-checked (GCY-D32, GCY-D19) -----------------
+// A host is a product assembled from HostKitCore and the modules — MindWave today, Gnauralcity from
+// GCY2.1. Which hosts exist is DATA, kept in one file at the workspace root (hosts.json) and read by
+// everyone who must treat each host alike: this validator now; verify-steps.ts, the uitest sandbox and
+// bundle-worker.ps1 as the plan moves them onto it. The reason is GCY-D19: a change to a module or to
+// HostKitCore is checked by building EVERY registered host, and a host that one reader knows about
+// and another does not is the same silent drop-out as a test file run by nothing (F-0065).
+// A broken registry is refused loudly, and the well-formed entries are still checked below — one bad
+// entry must not switch the checks off for the others.
+const HOST_FIELDS = ["id", "title", "repo", "uiDir", "serverDir", "dataRootName", "route"];
+// The well-formed entries, each with absolute uiAbs/serverAbs; null when there is no list to read.
+let hosts = null;
+{
+  const hostsPath = join(workspaceDir, "hosts.json");
+  let doc; // stays undefined when there is nothing to read; JSON.parse never yields undefined
+  if (!existsSync(hostsPath)) {
+    errors.push(
+      `hosts.json not found at ${hostsPath} — the host registry (GCY-D32) names the hosts whose build, ` +
+        `typecheck and UI test typing are checked here; it is tracked in the workspace root repo`,
+    );
+  } else {
+    try {
+      doc = JSON.parse(readFileSync(hostsPath, "utf8"));
+    } catch (e) {
+      errors.push(`hosts.json: not valid JSON — ${e.message} (GCY-D32)`);
+    }
+  }
+  if (doc !== undefined) {
+    if (doc?.schemaVersion !== 1) errors.push(`hosts.json: schemaVersion must be 1 (GCY-D32)`);
+    if (!Array.isArray(doc?.hosts) || doc.hosts.length === 0) {
+      errors.push(`hosts.json: "hosts" must be a non-empty array — with no host, no build and no UI test typing is required of anyone (GCY-D32)`);
+    } else {
+      hosts = [];
+      const ids = new Set();
+      // A registry path is a portable claim: relative to the workspace root, forward slashes, no
+      // "."/".." hops — the one form that a .bat, a .ps1, node and bun all resolve the same way.
+      const badPath = (p) => /\\/.test(p) || /^(?:[A-Za-z]:|\/)/.test(p) || p.split("/").some((s) => s === "" || s === "." || s === "..");
+      for (const [i, h] of doc.hosts.entries()) {
+        const who = `hosts.json: hosts[${i}]${typeof h?.id === "string" ? ` "${h.id}"` : ""}`;
+        if (h === null || typeof h !== "object" || Array.isArray(h)) {
+          errors.push(`${who} is not an object (GCY-D32)`);
+          continue;
+        }
+        const problems = HOST_FIELDS.filter((f) => typeof h[f] !== "string" || h[f].trim() === "").map((f) => `"${f}" must be a non-empty string`);
+        if (problems.length === 0) {
+          if (!/^[a-z][a-z0-9-]*$/.test(h.id)) problems.push(`id must be lower-case latin letters, digits and "-"`);
+          else if (ids.has(h.id)) problems.push(`duplicate id`);
+          ids.add(h.id);
+          if (/[\\/]/.test(h.repo) || !existsSync(join(workspaceDir, h.repo, ".git"))) {
+            problems.push(`repo "${h.repo}" is not a repository at the workspace root — clone it (clone-workspace.bat) or fix the name`);
+          }
+          if (/[\\/]/.test(h.dataRootName)) problems.push(`dataRootName "${h.dataRootName}" must be a folder name, not a path`);
+          if (!h.route.startsWith("/")) problems.push(`route "${h.route}" must start with "/"`);
+          for (const f of ["uiDir", "serverDir"]) {
+            const p = h[f];
+            if (badPath(p)) {
+              problems.push(`${f} "${p}" must be relative to the workspace root, with forward slashes and no "." or ".." segments`);
+              continue;
+            }
+            if (!p.startsWith(`${h.repo}/`)) problems.push(`${f} "${p}" lies outside the host's repo "${h.repo}"`);
+            let isDir = false;
+            try {
+              isDir = statSync(join(workspaceDir, p)).isDirectory();
+            } catch {
+              // Missing: reported just below, together with a file that is not a directory.
+            }
+            if (!isDir) problems.push(`${f} "${p}" is not a directory (${join(workspaceDir, p)}) — fix the path, or clone the host's repo`);
+          }
+        }
+        for (const p of problems) errors.push(`${who}: ${p} (GCY-D32)`);
+        if (problems.length === 0) hosts.push({ ...h, uiAbs: join(workspaceDir, h.uiDir), serverAbs: join(workspaceDir, h.serverDir) });
+      }
+      // The host of the QA home itself (docs/qa, uitest and the night runner live in its repo, GCY-D10)
+      // may not leave the list: before the registry its UI tests were required unconditionally, and a
+      // registry that forgets it would switch the F-0066 check off for exactly the tests it was born for.
+      const qaHomeUi = join(repoRoot, "ui");
+      if (!doc.hosts.some((h) => typeof h?.uiDir === "string" && norm(join(workspaceDir, h.uiDir)) === norm(qaHomeUi))) {
+        errors.push(
+          `hosts.json: no host has uiDir ${qaHomeUi.slice(workspaceDir.length + 1).replaceAll("\\", "/")} — the QA home's own host ` +
+            `must stay registered, or its UI tests drop out of the type check (GCY-D32, F-0066)`,
+        );
+      }
+    }
+  }
+}
+// Each registered host must be BUILT and its production code TYPE-CHECKED by a runner step in the
+// host's own ui directory: the night runs nothing it is not told to, and a host with no such step is
+// a product whose breakage nobody sees until it is launched (GCY-D19). A step is recognised by what it
+// runs — `bun run build`, and `bun run typecheck:app` or `bun run typecheck` (the production pass,
+// F-0066) — not by its id: an id is a name, the command is the claim.
+if (hosts !== null && runnerSteps) {
+  for (const h of hosts) {
+    const scripts = new Set(
+      runnerSteps.filter((s) => norm(s.cwd) === norm(h.uiAbs) && s.cmd === "bun" && s.args[0] === "run").map((s) => s.args[1]),
+    );
+    if (!scripts.has("build")) {
+      errors.push(`host "${h.id}" (hosts.json) is built by no verify step — verify-steps.ts needs a step with cwd ${h.uiDir} running \`bun run build\` (GCY-D32)`);
+    }
+    if (!scripts.has("typecheck:app") && !scripts.has("typecheck")) {
+      errors.push(
+        `host "${h.id}" (hosts.json) is type-checked by no verify step — verify-steps.ts needs a step with cwd ${h.uiDir} ` +
+          `running \`bun run typecheck:app\` or \`bun run typecheck\` (GCY-D32)`,
+      );
+    }
+  }
+}
+
 // --- and every test FILE must be executed by SOMETHING (F-0065, 2026-09-16) ---------------------
 // The check above starts from the catalogue and asks "is this lock run?". This one starts from the
 // disk and asks "is this file run?" — the question nobody was asking, and the one that found the
@@ -209,8 +319,6 @@ const scannedTestPaths = [];
 const scannedServerPaths = [];
 const isServerTs = (rel) => /^server\/.+\.[cm]?tsx?$/.test(rel);
 if (runnerSteps) {
-  const win = process.platform === "win32";
-  const norm = (p) => (win ? resolve(p).toLowerCase() : resolve(p)); // Windows paths are case-blind
   const argPaths = (args) => args.filter((a) => a.length > 0 && !a.startsWith("-"));
   const bunTestPaths = (step) => {
     if (step.cmd !== "bun") return null;
@@ -274,14 +382,14 @@ if (runnerSteps) {
     }
   }
 
-  // Repos are found on disk, not read from workspace-repos.txt: that list is itself incomplete —
-  // SpectrumCore is an additional working directory and is not in it. Symlinks and NTFS junctions
-  // count: that is how a working copy gets mounted into the workspace on Windows, and `isDirectory`
-  // alone reports false for them — a whole repo would vanish from the scan without a word.
+  // Repos are found on disk, not read from workspace-repos.txt: that list is kept by hand and has
+  // already been incomplete (SpectrumCore stood outside it until GCY1.2), and a repo just `git init`-ed
+  // is on disk before it is in the list. Symlinks and NTFS junctions count: that is how a working
+  // copy gets mounted into the workspace on Windows, and `isDirectory` alone reports false for them —
+  // a whole repo would vanish from the scan without a word.
   // The workspace root is a repo too — this very file lives in it. Leaving it out would put the
   // blind spot inside the cure: a unit written for the validator itself would be run by nobody and
   // noticed by nothing.
-  const workspaceDir = resolve(repoRoot, "..");
   const repos = readdirSync(workspaceDir, { withFileTypes: true })
     .filter((e) => (e.isDirectory() || e.isSymbolicLink()) && existsSync(join(workspaceDir, e.name, ".git")))
     .map((e) => join(workspaceDir, e.name));
@@ -405,6 +513,9 @@ if (runnerSteps) {
 // Two places must reach the tests, because they are two procedures: `bun run typecheck` is what every
 // step's verify types by hand (CLAUDE.md/AGENTS.md), and the runner's steps are what the night
 // executes — where, by QF-D10, the test pass is a step of its own, non-fatal.
+// GCY-D32: the UI half is asked of EVERY host in hosts.json, each from its own ui/ — its own package
+// scripts, its own tsconfig, its own runner steps. Until the registry it was asked of MindWaveCore/ui
+// alone, and a second host's UI tests would have dropped out of the type check without a word.
 // QF14 (F-0089, QF-D11): the server had the same hole, one level wider — production code AND tests of
 // MindWaveCore/server, GnauralCore/server and BodyMonitorCore/server were checked by nothing. Its
 // `typecheck` script existed, but ran `bun x tsc`: a download of whatever the registry serves (TypeScript
@@ -416,16 +527,12 @@ if (runnerSteps) {
 let typedTestFiles = null;
 let typedServerFiles = null;
 if (runnerSteps && scannedTestFiles) {
-  const win = process.platform === "win32";
-  const norm = (p) => (win ? resolve(p).toLowerCase() : resolve(p));
-  const workspaceDir = resolve(repoRoot, "..");
-  const uiDir = join(repoRoot, "ui");
   const serverDir = join(repoRoot, "server");
   const show = (f) => resolve(f).slice(workspaceDir.length + 1);
   // Configs are resolved by the TypeScript pinned in MindWaveCore/ui — the checker both procedures
   // run. Without it nothing below can be derived, so the refusal says exactly that, and how to fix it.
   let ts = null;
-  const tsDir = join(uiDir, "node_modules", "typescript");
+  const tsDir = join(repoRoot, "ui", "node_modules", "typescript");
   if (!existsSync(join(tsDir, "package.json"))) {
     errors.push(
       `${show(tsDir)} is not installed — run \`bun install\` in MindWaveCore/ui (init-dev.bat does it); ` +
@@ -589,58 +696,68 @@ if (runnerSteps && scannedTestFiles) {
     const steps = runnerSteps.filter((s) => norm(s.cwd) === norm(aPkgDir) && s.cmd === "bun" && s.args[0] === "run" && s.args[1] !== undefined);
     return { ids: steps.map((s) => s.id), projects: new Set(steps.flatMap((s) => [...projectsOf(aPkgDir, s.args[1])])) };
   };
-  if (ts !== null) {
-    // ---- UI tests (F-0066) ----
-    // The UI trees: MindWaveCore/ui itself and every tree its PRODUCTION program includes, derived from
-    // the include of ui/tsconfig.json (R2-2 of the QF5 review: a hand-typed list would let a fourth
-    // UI module's tests slip by unrequired — the F-0065 family again). A pattern's tree is its part
-    // before the first wildcard; a plain file pattern (env.d.ts) contributes its directory.
-    const uiConfig = join(uiDir, "tsconfig.json");
-    const uiInclude = ts.readConfigFile(uiConfig, ts.sys.readFile).config?.include;
-    const uiTrees = new Set([norm(uiDir)]);
-    if (!Array.isArray(uiInclude) || uiInclude.length === 0) {
-      errors.push(`${show(uiConfig)}: no include list — the UI trees whose tests must be type-checked cannot be derived (F-0066)`);
-    } else {
-      for (const pattern of uiInclude) {
-        const parts = String(pattern).split(/[\\/]/);
-        const wild = parts.findIndex((s) => /[*?[{]/.test(s));
-        uiTrees.add(norm(resolve(uiDir, ...(wild < 0 ? parts.slice(0, -1) : parts.slice(0, wild)))));
-      }
-    }
-    const uiTests = scannedTestPaths.filter((f) => [...uiTrees].some((root) => norm(f).startsWith(root + sep)));
-    const uiHint = "widen the test program's mask or rename the file";
-    // 1) The hand-typed verify of every step: `bun run typecheck` in MindWaveCore/ui.
-    const uiManual = projectsOf(uiDir, "typecheck");
-    const manualOk = requireTyped(`${show(join(uiDir, "package.json"))} script "typecheck"`, uiManual, uiTests, "UI test files", "F-0066", uiHint);
-    // 2) The night: every runner step that runs a package script in MindWaveCore/ui.
-    const uiNight = nightProjectsOf(uiDir);
-    const nightOk = requireTyped(`verify-steps.ts (MindWaveCore/ui steps: ${uiNight.ids.join(", ") || "none"})`, uiNight.projects, uiTests, "UI test files", "F-0066", uiHint);
-    // 3) The other half of the same fix: UI production roots never get bun's types (Bun.*, its
-    //    overrides of fetch & co. would pass unseen in browser code). A UI program carrying them may
-    //    hold only test files and declarations as roots — the modules the tests import are checked
-    //    there too, but as imports, not as roots, and the production program checks them without bun
-    //    first. (The server's program carries bun's types by right — bun IS its runtime — so this
-    //    looks at the programs the UI procedures reach, and at nothing else.)
-    for (const config of new Set([...uiManual, ...uiNight.projects])) {
-      const program = programs.get(config);
-      if (program === null || program === undefined) continue;
-      if (!program.bunTypes) {
-        // …and the mirror image: a test that is a root of a program WITHOUT bun's types is checked in
-        // the wrong environment (`bun:test` unresolved) — the production exclude mask has to follow
-        // the test program's include mask.
-        for (const f of program.roots.filter((r) => isTestFile(r))) {
-          errors.push(`${show(config)}: holds test file ${show(f)} without bun types (F-0066) — exclude it there, the test program checks it`);
+  if (ts !== null && hosts !== null) {
+    // ---- UI tests (F-0066), host by host (GCY-D32) ----
+    // A broken registry is already an error above; its well-formed hosts are still checked here.
+    // A test file reached by two hosts (a module's tree is in each host's include) is counted once.
+    const typedUiTests = new Set();
+    let allHostsOk = hosts.length > 0;
+    for (const host of hosts) {
+      const uiDir = host.uiAbs;
+      // The UI trees: the host's ui/ itself and every tree its PRODUCTION program includes, derived from
+      // the include of its tsconfig.json (R2-2 of the QF5 review: a hand-typed list would let a fourth
+      // UI module's tests slip by unrequired — the F-0065 family again). A pattern's tree is its part
+      // before the first wildcard; a plain file pattern (env.d.ts) contributes its directory.
+      const uiConfig = join(uiDir, "tsconfig.json");
+      const uiInclude = ts.readConfigFile(uiConfig, ts.sys.readFile).config?.include;
+      const uiTrees = new Set([norm(uiDir)]);
+      if (!Array.isArray(uiInclude) || uiInclude.length === 0) {
+        errors.push(`${show(uiConfig)}: ${existsSync(uiConfig) ? "no include list" : "not found"} — the UI trees whose tests must be type-checked cannot be derived (F-0066)`);
+      } else {
+        for (const pattern of uiInclude) {
+          const parts = String(pattern).split(/[\\/]/);
+          const wild = parts.findIndex((s) => /[*?[{]/.test(s));
+          uiTrees.add(norm(resolve(uiDir, ...(wild < 0 ? parts.slice(0, -1) : parts.slice(0, wild)))));
         }
-        continue;
       }
-      const leaked = program.roots.filter((f) => !isTestFile(f) && !f.endsWith(".d.ts"));
-      for (const f of leaked.slice(0, 5)) {
-        errors.push(`${show(config)}: carries bun types yet has production root ${show(f)} (F-0066) — browser code would accept Bun.* unseen`);
+      const uiTests = scannedTestPaths.filter((f) => [...uiTrees].some((root) => norm(f).startsWith(root + sep)));
+      const uiHint = "widen the test program's mask or rename the file";
+      // 1) The hand-typed verify of every step: `bun run typecheck` in the host's ui/.
+      const uiManual = projectsOf(uiDir, "typecheck");
+      const manualOk = requireTyped(`${show(join(uiDir, "package.json"))} script "typecheck"`, uiManual, uiTests, "UI test files", "F-0066", uiHint);
+      // 2) The night: every runner step that runs a package script in the host's ui/.
+      const uiNight = nightProjectsOf(uiDir);
+      const nightOk = requireTyped(`verify-steps.ts (${host.uiDir} steps: ${uiNight.ids.join(", ") || "none"})`, uiNight.projects, uiTests, "UI test files", "F-0066", uiHint);
+      // 3) The other half of the same fix: UI production roots never get bun's types (Bun.*, its
+      //    overrides of fetch & co. would pass unseen in browser code). A UI program carrying them may
+      //    hold only test files and declarations as roots — the modules the tests import are checked
+      //    there too, but as imports, not as roots, and the production program checks them without bun
+      //    first. (The server's program carries bun's types by right — bun IS its runtime — so this
+      //    looks at the programs the UI procedures reach, and at nothing else.)
+      for (const config of new Set([...uiManual, ...uiNight.projects])) {
+        const program = programs.get(config);
+        if (program === null || program === undefined) continue;
+        if (!program.bunTypes) {
+          // …and the mirror image: a test that is a root of a program WITHOUT bun's types is checked in
+          // the wrong environment (`bun:test` unresolved) — the production exclude mask has to follow
+          // the test program's include mask.
+          for (const f of program.roots.filter((r) => isTestFile(r))) {
+            errors.push(`${show(config)}: holds test file ${show(f)} without bun types (F-0066) — exclude it there, the test program checks it`);
+          }
+          continue;
+        }
+        const leaked = program.roots.filter((f) => !isTestFile(f) && !f.endsWith(".d.ts"));
+        for (const f of leaked.slice(0, 5)) {
+          errors.push(`${show(config)}: carries bun types yet has production root ${show(f)} (F-0066) — browser code would accept Bun.* unseen`);
+        }
+        if (leaked.length > 5) errors.push(`${show(config)}: …and ${leaked.length - 5} more production roots under bun types (F-0066)`);
       }
-      if (leaked.length > 5) errors.push(`${show(config)}: …and ${leaked.length - 5} more production roots under bun types (F-0066)`);
+      if (!(manualOk && nightOk)) allHostsOk = false;
+      for (const f of uiTests) typedUiTests.add(norm(f));
     }
-    if (manualOk && nightOk) typedTestFiles = uiTests.length;
-
+    if (allHostsOk) typedTestFiles = typedUiTests.size;
+  }
+  if (ts !== null) {
     // ---- server code, production and tests (F-0089) ----
     if (scannedServerPaths.length === 0) {
       // Same rule as the test scan: a check that finds nothing must not pass by finding nothing.
@@ -746,6 +863,7 @@ console.log(
     `(${JSON.stringify(byStatus)}), ${runsDoc?.runs?.length ?? 0} runs, ` +
     `${scannedTestFiles ?? "?"} test files all reachable by a verify step, ` +
     `${typedTestFiles ?? "?"} UI test files and ${typedServerFiles ?? "?"} server .ts files type-checked by typecheck and the night; ` +
+    `${hosts?.length ?? "?"} host(s) of hosts.json built and type-checked by the night; ` +
     `all refs resolve; ` +
     `${openLocks} finding(s) awaiting a fix.`,
 );

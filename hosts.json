@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "hosts": [
+    {
+      "id": "mindwave",
+      "title": "MindWave",
+      "repo": "MindWaveCore",
+      "uiDir": "MindWaveCore/ui",
+      "serverDir": "MindWaveCore/server",
+      "dataRootName": "KKSoundCore",
+      "route": "/#/audio"
+    }
+  ]
+}

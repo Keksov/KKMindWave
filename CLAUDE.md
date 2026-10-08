@@ -10,14 +10,20 @@ Claude Code reads `CLAUDE.md` and never `AGENTS.md`, so it is imported here rath
 ## Workspace layout
 
 `c:\projects\KKMindWave` is itself a git repo (workspace manager: bootstrap/pull/push scripts +
-`workspace-repos.txt` + these rules). It **gitignores** every product directory, and each of those is
-its **own** git repo, all on `main`:
+`workspace-repos.txt` + `hosts.json` + these rules). It **gitignores** every product directory, and
+each of those is its **own** git repo, on `main` — except `SpectrumCore`, whose branch is `master`:
 
 - `MindWaveCore` — the host: Bun server (`server/`), the Quasar shell (`ui/`), and the `docs/` ledgers.
 - `GnauralCore` — the audio/editor UI module (`ui/`) plugged into MindWaveCore's Quasar app, plus its
   FPC `cli/` and `server/`.
 - `SharedPasCore` — shared TS types (`ts/protocol.ts`, imported via the `@protocol` alias).
+- `HostKitCore` — the shared shell and build kit of the hosts (plan `gnauralcity`, GCY-D2); no code
+  yet, each part arrives by its own move step.
 - `BodyMonitorCore`, `VendorsCore`, `SpectrumCore`.
+
+`hosts.json` (workspace root) is the host registry (GCY-D32): one entry per host — ui/server
+folders, user-data root name, main route. `validate-qa.js` requires a build and a typecheck step in
+`verify-steps.ts` for every listed host and type-checks each host's UI tests.
 
 A single logical change often spans repos: commit with `git -C <repo>` per repo, and **stage only your
 own files** — the owner commits in parallel, and there are always untracked runtime artifacts to avoid
