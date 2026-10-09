@@ -41,8 +41,19 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   and the GENERATED `MindWaveCore/ui/tsconfig.hostkit.json` (`paths`; extends
   `ui/factory/tsconfig.base.json`), which `ui/tsconfig.json` extends — change `hostUi`, then run
   `bun ../../HostKitCore/ui/factory/write-host-tsconfig.ts .` in `MindWaveCore/ui`; `validate-qa.js`
-  reddens while it is stale (for every host of `hosts.json`). The other parts arrive by their own move
-  steps.
+  reddens while it is stale (for every host of `hosts.json`). Since GCY1.7 the server skeleton
+  (`server/`, GCY-D29): `startHostServer` (`server/start.ts` — `Bun.serve` on 127.0.0.1, static files,
+  `/ws/ui` upgrade + topic `"ui"`, the `bun-actions` admin endpoints with the host's own actions —
+  MindWave's `restart-exe` — and the shutdown chain SIGINT/SIGTERM/beforeExit → each module's `dispose`
+  → exit), the HTTP helpers `jsonResponse`/`errorResponse`/`parseJsonBody` (`server/http.ts`) and the
+  loopback guards (`server/loopback.ts`, re-exported by `MindWaveCore/server/fs-browser-server.ts`).
+  `MindWaveCore/server/server.ts` stays the entry point and hands the skeleton its one module (HTTP
+  handlers, ws, `disposeAudioSession`). `bun run dev` runs the server under the dev watcher
+  (`server/dev-watch.ts`, GCY-D30) instead of `bun --watch`, which on Windows never saw the other repos:
+  it restarts the server — killing its tree by PID, engine included — on an edit of any file in the
+  entry's import graph (`server/import-graph.ts`), in any repo; under it `HK_DEV_WATCHER=1` and
+  `restart-bun` is blocked. HostKitCore's server code is type-checked in `MindWaveCore/server`'s program
+  and tested by `bun test` in HostKitCore. The other parts arrive by their own move steps.
 - `BodyMonitorCore`, `VendorsCore`, `SpectrumCore`.
 
 `hosts.json` (workspace root) is the host registry (GCY-D32): one entry per host — ui/server
