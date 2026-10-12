@@ -17,6 +17,7 @@ set "MINDWAVE_RUNTIME_STATUS=not run"
 set "SIMPLEBLE_STATUS=not run"
 set "BODYMONITOR_NEUROSKY_STATUS=not run"
 set "MINDWAVECORE_DEPS_STATUS=not run"
+set "GNAURALCITY_DEPS_STATUS=not run"
 set "BODYMONITOR_BUILD_STATUS=not run"
 set "GNAURAL_BUILD_STATUS=not run"
 
@@ -79,14 +80,26 @@ set "MINDWAVE_RUNTIME_STATUS=success"
 
 call :run_bodymonitor_neurosky
 
+rem GCY2.1 (plan gnauralcity, GCY-D37): every host is installed by HostKitCore's init-host.bat (bun.exe
+rem in its server folder, bun install in server and ui). MindWave first: Gnauralcity then copies its
+rem bun.exe, so both hosts run one Bun version.
 echo [bootstrap] Initializing MindWaveCore dependencies...
-call ".\MindWaveCore\server\init-dev.bat"
+call ".\HostKitCore\scripts\init-host.bat" ".\MindWaveCore\server"
 if errorlevel 1 (
 	set "MINDWAVECORE_DEPS_STATUS=failed"
 	set "EXIT_CODE=6"
 	goto :done
 )
 set "MINDWAVECORE_DEPS_STATUS=success"
+
+echo [bootstrap] Initializing Gnauralcity dependencies...
+call ".\HostKitCore\scripts\init-host.bat" ".\Gnauralcity\server"
+if errorlevel 1 (
+	set "GNAURALCITY_DEPS_STATUS=failed"
+	set "EXIT_CODE=10"
+	goto :done
+)
+set "GNAURALCITY_DEPS_STATUS=success"
 
 if "%SKIP_BUILD%"=="1" (
 	set "BODYMONITOR_BUILD_STATUS=skipped"
@@ -234,6 +247,7 @@ echo [bootstrap] SimpleBLE: %SIMPLEBLE_STATUS%
 echo [bootstrap] MindWave runtime: %MINDWAVE_RUNTIME_STATUS%
 echo [bootstrap] BodyMonitor NeuroSky source: %BODYMONITOR_NEUROSKY_STATUS%
 echo [bootstrap] MindWaveCore deps: %MINDWAVECORE_DEPS_STATUS%
+echo [bootstrap] Gnauralcity deps: %GNAURALCITY_DEPS_STATUS%
 echo [bootstrap] BodyMonitor build: %BODYMONITOR_BUILD_STATUS%
 echo [bootstrap] Gnaural build: %GNAURAL_BUILD_STATUS%
 

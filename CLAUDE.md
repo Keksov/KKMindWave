@@ -13,7 +13,8 @@ Claude Code reads `CLAUDE.md` and never `AGENTS.md`, so it is imported here rath
 `workspace-repos.txt` + `hosts.json` + these rules). It **gitignores** every product directory, and
 each of those is its **own** git repo, on `main` — except `SpectrumCore`, whose branch is `master`:
 
-- `MindWaveCore` — the host: Bun server (`server/`), the Quasar shell (`ui/`), and the `docs/` ledgers.
+- `MindWaveCore` — the first host: Bun server (`server/`), the Quasar shell (`ui/`), and the `docs/`
+  ledgers (with `uitest/` — all QA stays here, GCY-D10).
 - `GnauralCore` — the audio/editor UI module (`ui/`) plugged into MindWaveCore's Quasar app, plus its
   FPC `cli/` and `server/`.
 - `SharedPasCore` — shared TS types (`ts/protocol.ts`, imported via the `@protocol` alias).
@@ -53,7 +54,22 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   it restarts the server — killing its tree by PID, engine included — on an edit of any file in the
   entry's import graph (`server/import-graph.ts`), in any repo; under it `HK_DEV_WATCHER=1` and
   `restart-bun` is blocked. HostKitCore's server code is type-checked in `MindWaveCore/server`'s program
-  and tested by `bun test` in HostKitCore. The other parts arrive by their own move steps.
+  and tested by `bun test` in HostKitCore. Since GCY2.1 what every host's app has the same: the root
+  component and the pinia store (`ui/app/HostApp.vue`, `ui/app/host-store.ts` — the factory hands them
+  to quasar as `sourceFiles`, a host writes no `src/App.vue` or `src/stores/index.ts`), the router
+  (`hostRouter`, `moduleRouteRecords` — `ui/app/host-router.ts`) and vue-i18n (`installHostI18n` —
+  `ui/app/host-i18n.ts`); the host installation `scripts/init-host.bat <host server dir>` (bun.exe: the
+  host's own, else a neighbour host's copy — one Bun version per workspace — else a download; then
+  `bun install` in server and ui; `MindWaveCore/server/init-dev.bat` is a thin wrapper, the bootstrap
+  calls `init-host.bat` for every host) and the AppCore sync `scripts/sync-appcore-launcher.ps1 -ServerDir <host
+  server dir>` (MindWave's `server/sync-appcore-launcher.ps1` wraps it); samples of a host's
+  `templates/app.cfg` and `templates/AppCore.ini`. The other parts arrive by their own move steps.
+- `Gnauralcity` — the second host (since GCY2.1, plan `gnauralcity`, GCY-D13): the minimal product on
+  GnauralCore, configuration over HostKitCore. `ui/` — the factory with one module (`GnauralCore/ui`),
+  one boot file `src/boot/host.ts` (key prefix `gnauralcity-`, messages, the module's plugin), routes
+  `src/router/index.ts` (the bare `ShellLayout`, `#/` → `#/audio`); `server/` — the skeleton without
+  modules on port 3310 (quasar dev 9010), `app.cfg`, `AppCore.ini`/`AppCore.ico`. What does not work in
+  it yet is listed in the evidence of step GCY2.1 (the list only shrinks, GCY-D15).
 - `BodyMonitorCore`, `VendorsCore`, `SpectrumCore`.
 
 `hosts.json` (workspace root) is the host registry (GCY-D32): one entry per host — ui/server
@@ -93,13 +109,19 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
   Путь в этой команде не пишем: до 2026-09-16 здесь стояла папка
   `src/components/panel`, и `ui/src/components/tooltip/tooltip-place.test.ts` не запускал никто из
   тех, кто следовал этой строке (QS-D2, F-0065). Теперь такое расхождение красит `validate-qa.js`.
+- `Gnauralcity/ui` — `bun run typecheck` (те же два прохода: продакшен и тесты GnauralCore/ui и
+  HostKitCore/ui по его `tsconfig.test.json`) and `bun run build` — для шагов, трогающих
+  `GnauralCore/ui`, `HostKitCore/` или `Gnauralcity/` (GCY-D19: правка компонента или оболочки
+  проверяется сборкой всех хостов реестра; ночью — шаги `gnauralcity-ui-*`). Своих тестов у
+  Gnauralcity нет; его `server/` типизируется в программе `MindWaveCore/server` (ниже).
 - `MindWaveCore/server` — `bun run test` (version-log-store и его сквозной конформанс, project-store,
   кэш-манифест, fs-browser; счётчик тестов здесь не пишем — он стареет молча, дважды уже стоял
   неверным, а актуальный печатает сам прогон). Только скриптом: он
   выставляет `NO_PROXY` ДО старта процесса, а Bun читает прокси один раз — иначе тесты fs-browser
   падают на 502 (F-0012). Также **`bun run typecheck`** в `MindWaveCore/server`: tsc 5.7.3 из
-  `ui/node_modules` по пути, без bunx и сети; одна программа — продакшен и тесты `server/` трёх репо
-  (MindWaveCore, GnauralCore, BodyMonitorCore), F-0089/QF-D11; гонять вместе с typecheck хоста
+  `ui/node_modules` по пути, без bunx и сети; одна программа — продакшен и тесты `server/` всех репо
+  (MindWaveCore, GnauralCore, BodyMonitorCore, HostKitCore, Gnauralcity), F-0089/QF-D11; гонять
+  вместе с typecheck хоста
   (AGENTS.md п. 6a). Что каждый их `.ts` в программе и что шаг `server-typecheck` есть ночью, сверяет
   `validate-qa.js`.
 - `GnauralCore` — `bun test ui server`; звуковой замок `gnaural-start-cancel` без

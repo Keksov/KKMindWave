@@ -20,6 +20,9 @@
     },
     {
       "path": "HostKitCore"
+    },
+    {
+      "path": "Gnauralcity"
     }
   ],
   "settings": {}

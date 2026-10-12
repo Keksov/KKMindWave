@@ -11,9 +11,10 @@ Workspace folders:
 - `SharedPasCore`
 - `VendorsCore`
 - `SpectrumCore` (default branch `master`, the only repo not on `main`)
-- `HostKitCore` — the shared shell and build kit of the hosts (plan `gnauralcity`); filled step by step, no code yet
+- `HostKitCore` — the shared shell and build kit of the hosts (plan `gnauralcity`): the panel framework, tooltips, ws transport, module registry, shell services, the host UI factory, the server skeleton, and the host scripts (`scripts/init-host.bat`, `scripts/sync-appcore-launcher.ps1`) and templates (`templates/app.cfg`, `templates/AppCore.ini`)
+- `Gnauralcity` — the minimal product on the GnauralCore audio component (plan `gnauralcity`): one window, the Audio page; built from HostKitCore, configuration only
 
-Host registry: `hosts.json` lists the hosts — the products built from HostKitCore and the modules (today one: MindWave): their ui/server folders, user-data root name and main route. `validate-qa.js` requires every listed host to have build and typecheck steps in `MindWaveCore/uitest/src/verify-steps.ts` and type-checks the UI tests of each.
+Host registry: `hosts.json` lists the hosts — the products built from HostKitCore and the modules (MindWave and Gnauralcity): their ui/server folders, user-data root name and main route. `validate-qa.js` requires every listed host to have build and typecheck steps in `MindWaveCore/uitest/src/verify-steps.ts` and type-checks the UI tests of each.
 
 Bootstrap on Windows x64:
 1. Open a terminal in the repository root.
@@ -25,7 +26,7 @@ Default bootstrap behavior:
 - Prepares the FPC toolchain via `VendorsCore\fpc\scripts\win_x64\fpc_release_setup.bat`.
 - Downloads and stages the MindWave runtime DLLs.
 - Attempts BodyMonitor NeuroSky source/import-lib setup via auto-discovery.
-- Installs MindWaveCore server and UI dependencies.
+- Installs every host's server and UI dependencies (`HostKitCore\scripts\init-host.bat` for `MindWaveCore\server` and `Gnauralcity\server`; the second host copies the first one's `bun.exe`, so both run one Bun version). The AppCore launcher is synced by hand per host: `HostKitCore\scripts\sync-appcore-launcher.ps1 -ServerDir <host>\server`.
 - Builds `BodyMonitorCore` and `GnauralCore`.
 
 Optional flags:

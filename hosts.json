@@ -9,6 +9,15 @@
       "serverDir": "MindWaveCore/server",
       "dataRootName": "KKSoundCore",
       "route": "/#/audio"
+    },
+    {
+      "id": "gnauralcity",
+      "title": "Gnauralcity",
+      "repo": "Gnauralcity",
+      "uiDir": "Gnauralcity/ui",
+      "serverDir": "Gnauralcity/server",
+      "dataRootName": "Gnauralcity",
+      "route": "/#/audio"
     }
   ]
 }
