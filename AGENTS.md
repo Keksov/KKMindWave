@@ -264,11 +264,13 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    `bun run typecheck` и `bun run build` хоста, и живая проба, если шаг её заводит или она читает
    тронутое. **Вместе с `bun run typecheck` хоста всегда — и `bun run typecheck` в
    `MindWaveCore/server`** (~3–4 с, звука нет; QF14, слово владельца 2026-10-07 «Да: server typecheck
-   вместе с ui typecheck»): серверная программа тянет модули `GnauralCore/ui` и общий протокол, и смену
+   вместе с ui typecheck»): серверная программа тянет модули `GnauralCore/ui` и протоколы, и смену
    их API, ломающую серверного потребителя, ловит только она (замер критика QF14: хост 0 ошибок,
    сервер +20). Серверные наборы (`GnauralCore` → `bun test server`, `MindWaveCore/server` → `bun run
-   test`) — когда тронуты сервер, движок, общий протокол (`SharedPasCore/ts/protocol.ts`) или
-   паскалевский `cli/`. **Полная цепочка всех наборов обязательна** на каждом PAUSE-шаге и в ночном
+   test`) — когда тронуты сервер, движок, протокол браузер↔сервер или паскалевский `cli/`. Протокол с
+   GCY3.1 (GCY-D23) разрезан по владельцам: `GnauralCore/ui/protocol/`, `BodyMonitorCore/ui/protocol.ts`,
+   эхо оболочки `HostKitCore/server/ui-echo.ts`, сборка хоста `MindWaveCore/server/protocol.ts`, общее —
+   `SharedPasCore/ts/` (`json-line.ts`, `sensor-events.ts`, `log-chart.ts`). **Полная цепочка всех наборов обязательна** на каждом PAUSE-шаге и в ночном
    прогоне — именно она не даёт набору снова сгнить вне процедуры, как F-0012. Это не противоречит
    запрету выше «не сужай команду шага до папки»: тот запрет про команды шагов ночного прогона в
    `verify-steps.ts`, а не про выбор набора координатором для одной правки.

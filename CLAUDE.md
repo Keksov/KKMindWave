@@ -17,7 +17,13 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   ledgers (with `uitest/` — all QA stays here, GCY-D10).
 - `GnauralCore` — the audio/editor UI module (`ui/`) plugged into MindWaveCore's Quasar app, plus its
   FPC `cli/` and `server/`.
-- `SharedPasCore` — shared TS types (`ts/protocol.ts`, imported via the `@protocol` alias).
+- `SharedPasCore` — shared Pascal units and the TS that is genuinely shared (`ts/json-line.ts`,
+  `ts/sensor-events.ts`, `ts/log-chart.ts`; imported by relative path). Since GCY3.1 (GCY-D23) the
+  browser↔server protocol lives with its owners — `GnauralCore/ui/protocol/` (audio, schedule, editor,
+  projects, undo log, file browser, spectrogram), `BodyMonitorCore/ui/protocol.ts`, the shell's echo in
+  `HostKitCore/server/ui-echo.ts`; a host assembles `BrowserMessage`/`ServerEvent` and `isBrowserMessage`
+  from the parts (MindWave: `MindWaveCore/server/protocol.ts`, with replay and the session archive).
+  There is no `@protocol` alias any more.
 - `HostKitCore` — the shared shell and build kit of the hosts (plan `gnauralcity`, GCY-D2): since
   GCY1.3 it holds `@panel` (`ui/panel`, with the `panel.*` locales) and `@tooltip` (`ui/tooltip`);
   the shell takes its key prefix from the host — since GCY1.5 one setting for the panel framework
