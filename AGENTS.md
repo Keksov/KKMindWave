@@ -221,12 +221,18 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    слова (F-0012, 2026-08-08): помимо `GnauralCore` → **`bun run test`** в корне репо (с GCY3.2,
    GCY-D28, тоже скриптом и по той же причине; скрипт GnauralCore — это `bun test ui server`), гоняем
    `MindWaveCore/server` → **`bun run test`** (именно скриптом: он
-   выставляет `NO_PROXY` ДО старта процесса — Bun читает прокси один раз, и без этого четыре теста
-   файлового браузера падают на 502 вместо своего предмета). Набор жил вне процедуры около трёх
+   выставляет `NO_PROXY` ДО старта процесса — Bun читает прокси один раз, и без этого тесты,
+   ходящие на loopback, падают на 502 вместо своего предмета; поймано на четырёх тестах файлового
+   браузера, которые с GCY3.5 идут в наборе `GnauralCore`). Набор жил вне процедуры около трёх
    недель и накопил 11 красных, из которых ни один не был дефектом программы: устаревшие
    ожидания (правка зеркальной точки циклического расписания, характеристики уже починенных
    дефектов) плюс тот самый прокси. Набор ценен — он проверяет ровно то, что владелец ловил
-   руками: окно undo и redo-хвост после перезапуска, осиротевшие ветки, слияние.
+   руками: окно undo и redo-хвост после перезапуска, осиротевшие ветки, слияние. С GCY3.5
+   (GCY-D4) эти тесты — журнал версий и его конформанс, хранилище проектов, кэш-манифест,
+   файловый браузер — переехали со своим кодом в `GnauralCore/server` и идут скриптом
+   `GnauralCore`; у `MindWaveCore/server` остались замки хоста (ЭЭГ-старт и отмена звука, replay,
+   разбор сообщений браузера, перенос настроек компонента, умолчания нового проекта, правило
+   полного экспорта, сцепки с `uitest`).
    С 2026-08-14 в verify входит и набор `MindWaveCore/ui` → **`bun test` без пути**; с GCY1.3
    (2026-10-08, слово владельца «Набор едет с тестами») он гоняется в **`HostKitCore` → `bun test`
    без пути**: все его тесты — panel и tooltip — переехали туда вместе со своим кодом. Обязателен
@@ -322,7 +328,7 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
 
 The editor carries a built-in profiling apparatus (client `PERF_LOG_ENABLED` in
 `GnauralCore/ui/composables/perf-log.ts`, server `UNDO_LOG_PERF_LOG_ENABLED` in
-`MindWaveCore/server/undo-log-perf-log.ts`), written during the undo-journal slowdown hunt
+`GnauralCore/server/undo-log-perf-log.ts` since GCY3.5), written during the undo-journal slowdown hunt
 (2026-07-22/23). It is **off by default** and **must never be left on** — `app.config.performance`
 alone dominated the very numbers it was producing.
 
@@ -332,7 +338,9 @@ read the file directly). Background: `MindWaveCore/docs/undo-journal-row-actions
 
 ## Journal trail: в DEV включён всегда
 
-Журнальный след (`server/var/ui-diag.log`) — это ДРУГОЙ аппарат, и правило у него обратное
+Журнальный след (`MindWaveCore/server/var/ui-diag.log`; с GCY3.5 его пишет
+`GnauralCore/server/ui-diag-log.ts` в каталог диагностики, который задаёт хост, — MindWave отдаёт
+свой `server/var`, GCY-D26) — это ДРУГОЙ аппарат, и правило у него обратное
 перфовому. Он пишется двумя половинами, и по отдельности они бесполезны: клиент
 `JOURNAL_DIAG_ENABLED` (`GnauralCore/ui/composables/journal-diag.ts`) и сервер
 `JOURNAL_SRV_DIAG_MANUAL` (`MindWaveCore/server/server.ts`).
@@ -350,7 +358,7 @@ uitest), а в дев-режиме след горит безусловно:
 ручной выключатель после своего разбора, больше не погасит след тому, кто в этот момент
 разрабатывает. **Выключать ручную половину — только по новому слову владельца** (оно же 2026-08-13:
 «Лог не выключай, пусть работает, всегда может пригодиться»). Файл чистится руками, когда разросся;
-у него есть и свой сброс — `uiDiagReset` в `server/ui-diag-log.ts`.
+у него есть и свой сброс — `uiDiagReset` в `GnauralCore/server/ui-diag-log.ts`.
 
 ## UI: tooltips (Vue/Quasar)
 

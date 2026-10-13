@@ -16,7 +16,13 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
 - `MindWaveCore` — the first host: Bun server (`server/`), the Quasar shell (`ui/`), and the `docs/`
   ledgers (with `uitest/` — all QA stays here, GCY-D10).
 - `GnauralCore` — the audio/editor UI module (`ui/`) plugged into MindWaveCore's Quasar app, plus its
-  FPC `cli/` and `server/`.
+  FPC `cli/` and `server/`. Since GCY3.5 (GCY-D4) `server/` also holds the server's audio domain, moved
+  from `MindWaveCore/server` with its tests: the project store, the version log, the file browser, the
+  audio cache, the noname template, the schedule shadow, project voice state, the write fence, the name
+  rule and the diagnostics logs. Their directory is the host's parameter — `configureDiagnosticsDir`
+  (`server/diagnostics-dir.ts`, GCY-D26; unset, a write throws), MindWave passes its own `server/var`;
+  so is the user-data root's name — `defaultUserDataRoot(name)` (GCY-D27), MindWave's `KKSoundCore`.
+  `MindWaveCore/server/server.ts` still imports them by deep path until the server module (GCY3.6).
 - `SharedPasCore` — shared Pascal units and the TS that is genuinely shared (`ts/json-line.ts`,
   `ts/sensor-events.ts`, `ts/log-chart.ts`; imported by relative path). Since GCY3.1 (GCY-D23) the
   browser↔server protocol lives with its owners — `GnauralCore/ui/protocol/` (audio, schedule, editor,
@@ -53,7 +59,8 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   `/ws/ui` upgrade + topic `"ui"`, the `bun-actions` admin endpoints with the host's own actions —
   MindWave's `restart-exe` — and the shutdown chain SIGINT/SIGTERM/beforeExit → each module's `dispose`
   → exit), the HTTP helpers `jsonResponse`/`errorResponse`/`parseJsonBody` (`server/http.ts`) and the
-  loopback guards (`server/loopback.ts`, re-exported by `MindWaveCore/server/fs-browser-server.ts`).
+  loopback guards (`server/loopback.ts`; `GnauralCore/server/fs-browser-server.ts` re-exports them for
+  its test, the host imports them from HostKitCore).
   `MindWaveCore/server/server.ts` stays the entry point and hands the skeleton its one module (HTTP
   handlers, ws, `disposeAudioSession`). `bun run dev` runs the server under the dev watcher
   (`server/dev-watch.ts`, GCY-D30) instead of `bun --watch`, which on Windows never saw the other repos:
@@ -120,11 +127,13 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
   `GnauralCore/ui`, `HostKitCore/` или `Gnauralcity/` (GCY-D19: правка компонента или оболочки
   проверяется сборкой всех хостов реестра; ночью — шаги `gnauralcity-ui-*`). Своих тестов у
   Gnauralcity нет; его `server/` типизируется в программе `MindWaveCore/server` (ниже).
-- `MindWaveCore/server` — `bun run test` (version-log-store и его сквозной конформанс, project-store,
-  кэш-манифест, fs-browser; счётчик тестов здесь не пишем — он стареет молча, дважды уже стоял
-  неверным, а актуальный печатает сам прогон). Только скриптом: он
-  выставляет `NO_PROXY` ДО старта процесса, а Bun читает прокси один раз — иначе тесты fs-browser
-  падают на 502 (F-0012). Также **`bun run typecheck`** в `MindWaveCore/server`: tsc 5.7.3 из
+- `MindWaveCore/server` — `bun run test` (замки хоста: ЭЭГ-старт и отмена звука, replay, разбор
+  сообщений браузера, перенос настроек компонента, умолчания нового проекта, правило полного
+  экспорта, сцепки с `uitest`; version-log-store и его сквозной конформанс, project-store,
+  кэш-манифест и fs-browser с GCY3.5 идут в наборе `GnauralCore` ниже; счётчик тестов здесь не
+  пишем — он стареет молча, дважды уже стоял неверным, а актуальный печатает сам прогон). Только
+  скриптом: он выставляет `NO_PROXY` ДО старта процесса, а Bun читает прокси один раз — иначе
+  тесты, ходящие на loopback, падают на 502 (F-0012). Также **`bun run typecheck`** в `MindWaveCore/server`: tsc 5.7.3 из
   `ui/node_modules` по пути, без bunx и сети; одна программа — продакшен и тесты `server/` всех репо
   (MindWaveCore, GnauralCore, BodyMonitorCore, HostKitCore, Gnauralcity), F-0089/QF-D11; гонять
   вместе с typecheck хоста
