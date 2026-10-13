@@ -136,7 +136,10 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
   только сервер — `bun run test` в `GnauralCore/server`. Зависимости у компонента свои
   (`server/package.json`, `ui/package.json`), ставит их бутстрап; junction `GnauralCore/node_modules`
   больше не нужна. Звуковой замок `gnaural-start-cancel` без
-  `GNAURAL_AUDIO_TESTS=1` пропускается — когда флаг ставить, решает AGENTS.md п. 6b.
+  `GNAURAL_AUDIO_TESTS=1` пропускается — когда флаг ставить, решает AGENTS.md п. 6b. Без собранных
+  `Gnaural.exe` и воркера спектра наборы GnauralCore и `MindWaveCore/server` красные; на машине без
+  сборки — `GNAURAL_EXE_LOCKS=skip` / `SPECTRUMCORE_WORKER_LOCKS=skip`, пропуск виден строкой в выводе
+  (GCY3.3, AGENTS.md п. 6b).
 - `SpectrumCore` — пять pwsh-суит (`scripts/run-parity-tests.ps1 -Suite unit|golden|contract`,
   `run-ensure-range-locks.ps1`, `run-kernel-locks.ps1`) — **условно**: только для шагов, трогающих
   `SpectrumCore/` (решение владельца 2026-09-06, AGENTS.md п.6). В профилях `full`/`night` их гоняют

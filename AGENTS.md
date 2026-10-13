@@ -185,6 +185,10 @@ MUST do, and what guards each one), plus three **authoritative** machine-readabl
 `findings.json`, `tests.json`, `runs.json`. The UI harness itself is `MindWaveCore/uitest/`
 (fuzz / model-based / scenario / AI layers; runner is **node**, not bun — see its README).
 
+**Пути в истории не переписываются** (GCY-D33): старые планы, находки, прогоны и комментарии называют
+файл там, где он был, — переехавший ищи в карте переезда
+[relocation-map.md](MindWaveCore/docs/gnauralcity/relocation-map.md); шаг переезда дописывает её сам.
+
 The ritual is four slash commands (`MindWaveCore/.claude/commands/qa.md`): `/qa run` (run the
 tests, record raw findings only), `/qa triage` (reproduce, then ask the owner), `/qa plan` (turn confirmed findings
 into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). Binding rules:
@@ -297,6 +301,12 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    Красное с «Pa_OpenDefaultStream failed: Unanticipated host error» — состояние машины, а не
    дефект: смотреть устройство вывода по умолчанию (`Get-PnpDevice -Class AudioEndpoint`), не
    исправно ли оно только на бумаге (2026-09-18: отключённая гарнитура была по умолчанию).
+   **Без собранных exe наборы красные** (GCY3.3, слово владельца 2026-10-13 «Красное, выключатель»):
+   нет `Gnaural.exe` или воркера спектра — у каждого файла с замками на них один падающий тест с
+   объяснением, в `GnauralCore` и в `MindWaveCore/server`. Машина без сборки (бутстрап с
+   `--skip-build`; воркер бутстрап не строит вовсе) пропускает их только явно — `GNAURAL_EXE_LOCKS=skip`,
+   `SPECTRUMCORE_WORKER_LOCKS=skip` (другое значение — тоже красное), и это видно строкой «…ПРОПУЩЕНЫ
+   по …=skip» в stderr на каждый файл. Устройство — `GnauralCore/server/gnaural-exe-locks.ts`.
 7. **Приёмочная проба фичи — это будущий тест: дай ей id в тот же день.** Всё, что проверяет
    поведение, обязанное держаться и дальше (`probe-*.ts` из врат шага), заносится в `tests.json` и
    в профиль; одноразовая диагностическая проба (примерка кандидатов правки, разбор одной находки)

@@ -33,7 +33,7 @@ Default bootstrap behavior:
 Optional flags:
 - `--fpc-source` forces the full FPC source build. This can take 1-2 hours.
 - `--fpc-any` tries the FPC release setup first and falls back to a source build if needed.
-- `--skip-build` skips the final Pascal product builds.
+- `--skip-build` skips the final Pascal product builds. Without them the `GnauralCore` and `MindWaveCore\server` test suites are red (one failing test per file that needs `Gnaural.exe` or the spectrum worker; the bootstrap never builds the worker): build `GnauralCore\cli\build_x64.bat` and `SpectrumCore\scripts\build_fftw_worker_probe_x64.bat`, or say so explicitly with `GNAURAL_EXE_LOCKS=skip` / `SPECTRUMCORE_WORKER_LOCKS=skip` — a loud skip, one line per file (plan `gnauralcity`, GCY3.3; AGENTS.md 6b).
 
 Daily workspace helpers:
 - `clone-workspace.bat` clones any missing child repositories from `workspace-repos.txt`.
