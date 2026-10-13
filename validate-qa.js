@@ -352,7 +352,8 @@ if (hosts !== null) {
 //
 // Covered roots are DERIVED from the steps: `bun test` with no path covers the step's whole cwd,
 // `bun test a b` covers those subtrees, and `bun run test` is resolved through that package.json's
-// own script. WHAT THIS DOES NOT SEE, so nobody trusts it further than it reaches (reviewed
+// own script (MindWaveCore/server: `./bun.exe test`; GnauralCore since GCY3.2: `"$npm_execpath" test ui
+// server`). WHAT THIS DOES NOT SEE, so nobody trusts it further than it reaches (reviewed
 // 2026-09-20; none of these is true of the workspace today, each is a latent hole):
 //   * bun's path filter is a SUBSTRING match, not a subtree — `bun test ui` also runs
 //     `tools/guitar.test.ts`. Coverage here is the narrower reading, so the error is loud, never
@@ -392,14 +393,19 @@ if (runnerSteps) {
     // A chained script is cut at the `&&`: only the segment that IS the bun run counts. A segment
     // that changes directory moves the run somewhere this check cannot follow, so refuse to claim
     // coverage rather than claim the whole package (that would be a silent false green).
+    // The runner is a bun executable by name (`bun`, `./bun.exe` — a host's own) or `$npm_execpath`,
+    // the Bun that called `bun run` (GCY3.2, GCY-D28: a component has no bun.exe of its own, and a bare
+    // `bun` in a script is the PATH one even when the caller chose the workspace's). Anything else is
+    // no bun run this check can read — no coverage, so loud.
+    const BUN_RUNNER = String.raw`(?:"\$npm_execpath"|\$npm_execpath|\S*bun(?:\.exe)?)`;
     const segments = script.split("&&").map((s) => s.trim());
-    const bunSeg = segments.find((s) => /(?:^|\s)(?:\S*bun(?:\.exe)?)\s+test\b/.test(s));
+    const bunSeg = segments.find((s) => new RegExp(String.raw`(?:^|\s)${BUN_RUNNER}\s+test\b`).test(s));
     if (bunSeg === undefined) return null;
     if (segments.some((s) => /(?:^|\s)cd\s/.test(s))) {
       errors.push(`${pkgPath}: the "test" script changes directory — coverage of step "${step.id}" cannot be derived`);
       return null;
     }
-    const m = /(?:^|\s)(?:\S*bun(?:\.exe)?)\s+test\b(.*)$/.exec(bunSeg);
+    const m = new RegExp(String.raw`(?:^|\s)${BUN_RUNNER}\s+test\b(.*)$`).exec(bunSeg);
     return m === null ? null : argPaths(m[1].trim().split(/\s+/));
   };
   // Computed ONCE per step: bunTestPaths can push an error (an unreadable package.json, a `cd` in
@@ -507,7 +513,8 @@ if (runnerSteps) {
     .map((s) => resolve(s.cwd));
   // A prescription names no directory of its own, so it is read against every wide root — and since
   // GCY1.3 two repos share a top-level name: HostKitCore/ui (wide: `bun test` with no path) and
-  // GnauralCore/ui (its step's own path, `bun test ui server`). Read against HostKitCore, GnauralCore's
+  // GnauralCore/ui (its step's own path, `bun test ui server` — since GCY3.2 inside the repo's `test`
+  // script, read the same way). Read against HostKitCore, GnauralCore's
   // own command — written in both rule files — would be flagged as narrowing HostKitCore. The TEXT
   // says whose command it is: the repo named closest before the path (within REPO_CONTEXT_CHARS, the
   // command itself included — `GNAURAL_AUDIO_TESTS=1 bun test ui server`; a repo counts by its folder

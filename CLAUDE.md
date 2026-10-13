@@ -130,7 +130,12 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
   вместе с typecheck хоста
   (AGENTS.md п. 6a). Что каждый их `.ts` в программе и что шаг `server-typecheck` есть ночью, сверяет
   `validate-qa.js`.
-- `GnauralCore` — `bun test ui server`; звуковой замок `gnaural-start-cancel` без
+- `GnauralCore` — `bun run test` в корне репо (с GCY3.2, GCY-D28): скрипт `test` корневого
+  `package.json` GnauralCore — это `bun test ui server`, оба дерева, с `NO_PROXY`; запускает его тот
+  Bun, что вызвал `bun run`, — `../MindWaveCore/server/bun.exe run test` идёт на Bun рабочего пространства;
+  только сервер — `bun run test` в `GnauralCore/server`. Зависимости у компонента свои
+  (`server/package.json`, `ui/package.json`), ставит их бутстрап; junction `GnauralCore/node_modules`
+  больше не нужна. Звуковой замок `gnaural-start-cancel` без
   `GNAURAL_AUDIO_TESTS=1` пропускается — когда флаг ставить, решает AGENTS.md п. 6b.
 - `SpectrumCore` — пять pwsh-суит (`scripts/run-parity-tests.ps1 -Suite unit|golden|contract`,
   `run-ensure-range-locks.ps1`, `run-kernel-locks.ps1`) — **условно**: только для шагов, трогающих

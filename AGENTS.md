@@ -214,8 +214,9 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    8/8, а полдня чуть не ушло на разбор несуществующего дефекта.
 6. **Юнит-наборы обоих серверов входят в verify** — состав утверждён владельцем 2026-08-11
    («согласен с таким составом»), изъятие любого из трёх наборов требует такого же отдельного
-   слова (F-0012, 2026-08-08): помимо `GnauralCore` →
-   `bun test ui server`, гоняем `MindWaveCore/server` → **`bun run test`** (именно скриптом: он
+   слова (F-0012, 2026-08-08): помимо `GnauralCore` → **`bun run test`** в корне репо (с GCY3.2,
+   GCY-D28, тоже скриптом и по той же причине; скрипт GnauralCore — это `bun test ui server`), гоняем
+   `MindWaveCore/server` → **`bun run test`** (именно скриптом: он
    выставляет `NO_PROXY` ДО старта процесса — Bun читает прокси один раз, и без этого четыре теста
    файлового браузера падают на 502 вместо своего предмета). Набор жил вне процедуры около трёх
    недель и накопил 11 красных, из которых ни один не был дефектом программы: устаревшие
@@ -266,8 +267,9 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    `MindWaveCore/server`** (~3–4 с, звука нет; QF14, слово владельца 2026-10-07 «Да: server typecheck
    вместе с ui typecheck»): серверная программа тянет модули `GnauralCore/ui` и протоколы, и смену
    их API, ломающую серверного потребителя, ловит только она (замер критика QF14: хост 0 ошибок,
-   сервер +20). Серверные наборы (`GnauralCore` → `bun test server`, `MindWaveCore/server` → `bun run
-   test`) — когда тронуты сервер, движок, протокол браузер↔сервер или паскалевский `cli/`. Протокол с
+   сервер +20). Серверные наборы (`GnauralCore/server` → `bun run test`, `MindWaveCore/server` → `bun
+   run test`; оба скриптом, с `NO_PROXY`, GCY-D28) — когда тронуты сервер, движок, протокол
+   браузер↔сервер или паскалевский `cli/`. Протокол с
    GCY3.1 (GCY-D23) разрезан по владельцам: `GnauralCore/ui/protocol/`, `BodyMonitorCore/ui/protocol.ts`,
    эхо оболочки `HostKitCore/server/ui-echo.ts`, сборка хоста `MindWaveCore/server/protocol.ts`, общее —
    `SharedPasCore/ts/` (`json-line.ts`, `sensor-events.ts`, `log-chart.ts`). **Полная цепочка всех наборов обязательна** на каждом PAUSE-шаге и в ночном
@@ -283,9 +285,11 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    stderr (под Claude Code строк `(skip)` не видно — смотри счётчик `skip`). Флаг ставится на шагах,
    трогающих движок, сессию воспроизведения или `GnauralCore/server`, на PAUSE (полная цепочка) и в
    ночном прогоне (шаг `gnaural-tests` в `uitest/src/verify-steps.ts`, поле `env`; потерю флага там
-   красит `validate-qa.js`). Команда: bash `GNAURAL_AUDIO_TESTS=1 bun test ui server`; PowerShell
-   `$env:GNAURAL_AUDIO_TESTS='1'; try { bun test ui server } finally { Remove-Item Env:GNAURAL_AUDIO_TESTS }`
-   — иначе флаг останется в сессии. Звуковой ли файл, решает измерение, а не память: звук даёт только
+   красит `validate-qa.js`). Команда в корне `GnauralCore`: bash `GNAURAL_AUDIO_TESTS=1 bun run test`;
+   PowerShell `$env:GNAURAL_AUDIO_TESTS='1'; try { bun run test } finally { Remove-Item Env:GNAURAL_AUDIO_TESTS }`
+   — иначе флаг останется в сессии (скрипт `test` корневого `package.json` GnauralCore — это
+   `bun test ui server` с `NO_PROXY`, GCY3.2; флаг доходит до тестов сквозь `bun run`, сверено
+   пробой на самом `gnaural-audio-locks.ts`). Звуковой ли файл, решает измерение, а не память: звук даёт только
    `{"cmd":"start"}` к `Gnaural.exe --server` или `Gnaural.exe <файл>` без `-o`. Замки на
    `gnaural-fake-engine` (stop-refusal, stop-start-window) и `gnaural-stdin-latency` (только
    `load`/`nope`) звука не играют и идут без флага. Новый звуковой замок подключается через

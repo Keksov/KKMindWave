@@ -27,6 +27,7 @@ Default bootstrap behavior:
 - Downloads and stages the MindWave runtime DLLs.
 - Attempts BodyMonitor NeuroSky source/import-lib setup via auto-discovery.
 - Installs every host's server and UI dependencies (`HostKitCore\scripts\init-host.bat` for `MindWaveCore\server` and `Gnauralcity\server`; the second host copies the first one's `bun.exe`, so both run one Bun version). The AppCore launcher is synced by hand per host: `HostKitCore\scripts\sync-appcore-launcher.ps1 -ServerDir <host>\server`.
+- Installs the dependencies of the `GnauralCore` component (plan `gnauralcity`, GCY-D28): `bun install` in `GnauralCore\server` and `GnauralCore\ui`, with MindWave's `bun.exe`. No `GnauralCore\node_modules` junction is needed. The same for `HostKitCore\ui`, whose dependencies only its own `bun test` needs.
 - Builds `BodyMonitorCore` and `GnauralCore`.
 
 Optional flags:

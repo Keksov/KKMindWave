@@ -18,6 +18,8 @@ set "SIMPLEBLE_STATUS=not run"
 set "BODYMONITOR_NEUROSKY_STATUS=not run"
 set "MINDWAVECORE_DEPS_STATUS=not run"
 set "GNAURALCITY_DEPS_STATUS=not run"
+set "GNAURALCORE_DEPS_STATUS=not run"
+set "HOSTKITCORE_DEPS_STATUS=not run"
 set "BODYMONITOR_BUILD_STATUS=not run"
 set "GNAURAL_BUILD_STATUS=not run"
 
@@ -100,6 +102,39 @@ if errorlevel 1 (
 	goto :done
 )
 set "GNAURALCITY_DEPS_STATUS=success"
+
+rem GCY3.2 (plan gnauralcity, GCY-D28): a component has its own dependencies -- GnauralCore\server
+rem (fast-xml-parser, Bun's types) and GnauralCore\ui (vue and pinia for its tests, its peers), each
+rem with its own package.json and bun.lock. They are installed with the workspace's Bun, MindWave's
+rem bun.exe ensured just above. There is no junction GnauralCore\node_modules any more.
+echo [bootstrap] Installing GnauralCore dependencies...
+call :install_component_deps ".\GnauralCore\server"
+if errorlevel 1 (
+	set "GNAURALCORE_DEPS_STATUS=failed"
+	set "EXIT_CODE=11"
+	goto :done
+)
+call :install_component_deps ".\GnauralCore\ui"
+if errorlevel 1 (
+	set "GNAURALCORE_DEPS_STATUS=failed"
+	set "EXIT_CODE=11"
+	goto :done
+)
+set "GNAURALCORE_DEPS_STATUS=success"
+
+rem GCY3.2: HostKitCore is not a component but the hosts' shared shell and build kit. The hosts build
+rem it against THEIR node_modules (the factory pins vue and the rest), so nothing of the apps needs
+rem HostKitCore\ui\node_modules -- only its own `bun test` does (vue, a devDependency since GCY1.3: the
+rem panel and ws tests import it). Until GCY3.2 nothing installed it, and on a clean clone that suite
+rem failed on "Cannot find package 'vue'". Same Bun, same routine as the component above.
+echo [bootstrap] Installing HostKitCore dependencies...
+call :install_component_deps ".\HostKitCore\ui"
+if errorlevel 1 (
+	set "HOSTKITCORE_DEPS_STATUS=failed"
+	set "EXIT_CODE=12"
+	goto :done
+)
+set "HOSTKITCORE_DEPS_STATUS=success"
 
 if "%SKIP_BUILD%"=="1" (
 	set "BODYMONITOR_BUILD_STATUS=skipped"
@@ -238,6 +273,31 @@ if errorlevel 1 (
 set "BODYMONITOR_NEUROSKY_STATUS=success"
 exit /b 0
 
+rem bun install in a folder that is not a host's (GnauralCore\server and \ui -- GCY-D28; HostKitCore\ui),
+rem with the workspace's Bun -- MindWave's bun.exe, which
+rem HostKitCore\scripts\init-host.bat has just ensured (one Bun version per workspace).
+:install_component_deps
+set "COMPONENT_DIR=%~1"
+set "WORKSPACE_BUN=%CD%\MindWaveCore\server\bun.exe"
+if not exist "%COMPONENT_DIR%\package.json" (
+	echo [bootstrap] Error: no package.json in %COMPONENT_DIR%
+	exit /b 1
+)
+echo [bootstrap] bun install in %COMPONENT_DIR%
+pushd "%COMPONENT_DIR%" >nul
+if errorlevel 1 (
+	echo [bootstrap] Error: failed to enter %COMPONENT_DIR%
+	exit /b 1
+)
+"%WORKSPACE_BUN%" install
+set "INSTALL_ERROR=%ERRORLEVEL%"
+popd >nul
+if not "%INSTALL_ERROR%"=="0" (
+	echo [bootstrap] Error: dependency installation failed in %COMPONENT_DIR%
+	exit /b 1
+)
+exit /b 0
+
 :print_summary
 echo.
 echo [bootstrap] Summary
@@ -248,6 +308,8 @@ echo [bootstrap] MindWave runtime: %MINDWAVE_RUNTIME_STATUS%
 echo [bootstrap] BodyMonitor NeuroSky source: %BODYMONITOR_NEUROSKY_STATUS%
 echo [bootstrap] MindWaveCore deps: %MINDWAVECORE_DEPS_STATUS%
 echo [bootstrap] Gnauralcity deps: %GNAURALCITY_DEPS_STATUS%
+echo [bootstrap] GnauralCore deps: %GNAURALCORE_DEPS_STATUS%
+echo [bootstrap] HostKitCore deps: %HOSTKITCORE_DEPS_STATUS%
 echo [bootstrap] BodyMonitor build: %BODYMONITOR_BUILD_STATUS%
 echo [bootstrap] Gnaural build: %GNAURAL_BUILD_STATUS%
 
