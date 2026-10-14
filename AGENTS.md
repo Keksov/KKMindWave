@@ -20,7 +20,8 @@ Binding rules (current AND future subsystems):
   ad-hoc sidecar files next to sources; binaries in the project folder (caches stay central,
   `tmp/` + manifest).
 - Server code whose output depends on project state (renders etc.) must fold that state into its
-  **cache key** (see `voiceMuteFingerprint` in `MindWaveCore/server/server.ts`).
+  **cache key** (see `voiceMuteFingerprint` in `GnauralCore/server/audio-render.ts`; before GCY3.6 it lived
+  in `MindWaveCore/server/server.ts`).
 
 ## Ledger discipline (Plan+Ledger method)
 
@@ -231,8 +232,9 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    (GCY-D4) эти тесты — журнал версий и его конформанс, хранилище проектов, кэш-манифест,
    файловый браузер — переехали со своим кодом в `GnauralCore/server` и идут скриптом
    `GnauralCore`; у `MindWaveCore/server` остались замки хоста (ЭЭГ-старт и отмена звука, replay,
-   разбор сообщений браузера, перенос настроек компонента, умолчания нового проекта, правило
-   полного экспорта, сцепки с `uitest`).
+   разбор сообщений браузера, перенос настроек компонента, умолчания нового проекта, запись
+   загруженного расписания в архив, сцепки с `uitest`). С GCY3.6 правило полного экспорта и замки
+   серверного модуля (ручки, события сессии, «компонент не импортирует хост») — тоже в `GnauralCore`.
    С 2026-08-14 в verify входит и набор `MindWaveCore/ui` → **`bun test` без пути**; с GCY1.3
    (2026-10-08, слово владельца «Набор едет с тестами») он гоняется в **`HostKitCore` → `bun test`
    без пути**: все его тесты — panel и tooltip — переехали туда вместе со своим кодом. Обязателен
@@ -343,7 +345,7 @@ read the file directly). Background: `MindWaveCore/docs/undo-journal-row-actions
 свой `server/var`, GCY-D26) — это ДРУГОЙ аппарат, и правило у него обратное
 перфовому. Он пишется двумя половинами, и по отдельности они бесполезны: клиент
 `JOURNAL_DIAG_ENABLED` (`GnauralCore/ui/composables/journal-diag.ts`) и сервер
-`JOURNAL_SRV_DIAG_MANUAL` (`MindWaveCore/server/server.ts`).
+`JOURNAL_SRV_DIAG_MANUAL` (`GnauralCore/server/server-module.ts` с GCY3.6; до него — `MindWaveCore/server/server.ts`).
 
 **Слово владельца 2026-08-20: «в режиме DEV его нужно всегда включать автоматически».** Поэтому у
 обеих половин ручной выключатель остался только для прода (AppCore, `quasar build`, песочница
@@ -351,7 +353,7 @@ uitest), а в дев-режиме след горит безусловно:
 
 - сервер — `MW_DEV=1`, который `bun run dev` выставляет ПЕРЕД стартом процесса (`server/package.json`,
   тем же приёмом, каким `bun run test` выставляет `NO_PROXY`); прод запускает `bun run server.ts` без
-  неё;
+  неё; с GCY3.6 хост передаёт этот признак серверному модулю компонента параметром `dev`;
 - клиент — `import.meta.env.DEV` от Vite (`quasar dev` — да, сборка — нет).
 
 Смысл именно в безусловности: за август пару флагов флипали восемь раз, и следующий, кто выключит

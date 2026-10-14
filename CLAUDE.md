@@ -22,7 +22,16 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   rule and the diagnostics logs. Their directory is the host's parameter — `configureDiagnosticsDir`
   (`server/diagnostics-dir.ts`, GCY-D26; unset, a write throws), MindWave passes its own `server/var`;
   so is the user-data root's name — `defaultUserDataRoot(name)` (GCY-D27), MindWave's `KKSoundCore`.
-  `MindWaveCore/server/server.ts` still imports them by deep path until the server module (GCY3.6).
+  Since GCY3.6 (GCY-D25) `server/` is a mountable **server module**: `createGnauralServerModule(host)`
+  (`server/server-module.ts`, exported from `server/index.ts`) takes the host's runtime and diagnostics
+  dirs, the data-root name, the write fence, the DEV flag, a publish function for the `"ui"` topic and —
+  MindWave's case, GCY-D24 — the already-migrated settings store; it returns a HostKitCore module (`fetch`
+  for `/api/audio/*`, `/api/project-settings`, `/api/new-project-defaults`, `/api/projects*`,
+  `/api/fs/info`, `/api/ui-diag` in `server/server-routes.ts`; `dispose` stops the engine, the schedule
+  watcher and the file-browse server), the public API (`api`: transport, status, access roots,
+  `onScheduleLoaded`), a temporary `bridge` for the host's ws dispatcher (gone in GCY3.7) and
+  `startBackgroundTasks`. The render pipeline is `server/audio-render.ts`, the schedule dump
+  `server/schedule-dump.ts`. MindWave imports only the entry point — no deep paths in `server.ts`.
 - `SharedPasCore` — shared Pascal units and the TS that is genuinely shared (`ts/json-line.ts`,
   `ts/sensor-events.ts`, `ts/log-chart.ts`; imported by relative path). Since GCY3.1 (GCY-D23) the
   browser↔server protocol lives with its owners — `GnauralCore/ui/protocol/` (audio, schedule, editor,
@@ -58,11 +67,17 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   (`server/`, GCY-D29): `startHostServer` (`server/start.ts` — `Bun.serve` on 127.0.0.1, static files,
   `/ws/ui` upgrade + topic `"ui"`, the `bun-actions` admin endpoints with the host's own actions —
   MindWave's `restart-exe` — and the shutdown chain SIGINT/SIGTERM/beforeExit → each module's `dispose`
-  → exit), the HTTP helpers `jsonResponse`/`errorResponse`/`parseJsonBody` (`server/http.ts`) and the
+  → exit), the HTTP helpers `jsonResponse`/`errorResponse`/`parseJsonBody` and, since GCY3.6,
+  `parseBooleanQuery` (`server/http.ts`) and the
   loopback guards (`server/loopback.ts`; `GnauralCore/server/fs-browser-server.ts` re-exports them for
-  its test, the host imports them from HostKitCore).
-  `MindWaveCore/server/server.ts` stays the entry point and hands the skeleton its one module (HTTP
-  handlers, ws, `disposeAudioSession`). `bun run dev` runs the server under the dev watcher
+  its test, the host imports them from HostKitCore). Since GCY3.6 the `/api` 404 tail
+  (`{"error":"API route not found"}` — the GnauralCore client reads it as "server of an older build") is
+  the skeleton's: `createHostFetch` answers it after ALL modules returned `null`; a module never answers
+  a foreign `/api` path.
+  `MindWaveCore/server/server.ts` stays the entry point and hands the skeleton two modules, in this
+  order: its own (logs and the session archive, the whole `/ws/ui` dispatcher until GCY3.7, `dispose` =
+  the replay temp file) and GnauralCore's (audio, projects, file browser; `dispose` = engine, watcher,
+  file-browse server) — the shutdown chain disposes them in list order. `bun run dev` runs the server under the dev watcher
   (`server/dev-watch.ts`, GCY-D30) instead of `bun --watch`, which on Windows never saw the other repos:
   it restarts the server — killing its tree by PID, engine included — on an edit of any file in the
   entry's import graph (`server/import-graph.ts`), in any repo; under it `HK_DEV_WATCHER=1` and
