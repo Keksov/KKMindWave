@@ -358,9 +358,10 @@ read the file directly). Background: `MindWaveCore/docs/undo-journal-row-actions
 обеих половин ручной выключатель остался только для прода (AppCore, `quasar build`, песочница
 uitest), а в дев-режиме след горит безусловно:
 
-- сервер — `MW_DEV=1`, который `bun run dev` выставляет ПЕРЕД стартом процесса (`server/package.json`,
-  тем же приёмом, каким `bun run test` выставляет `NO_PROXY`); прод запускает `bun run server.ts` без
-  неё; с GCY3.6 хост передаёт этот признак серверному модулю компонента параметром `dev`;
+- сервер — `MW_DEV=1` (у Gnauralcity — `HK_DEV=1`, GCY-D38), который `bun run dev` выставляет ПЕРЕД
+  стартом процесса (`server/package.json`, тем же приёмом, каким `bun run test` выставляет `NO_PROXY`);
+  прод запускает `bun run server.ts` без неё; с GCY3.6 хост передаёт этот признак серверному модулю
+  компонента параметром `dev`;
 - клиент — `import.meta.env.DEV` от Vite (`quasar dev` — да, сборка — нет).
 
 Смысл именно в безусловности: за август пару флагов флипали восемь раз, и следующий, кто выключит

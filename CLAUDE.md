@@ -120,9 +120,15 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
 - `Gnauralcity` — the second host (since GCY2.1, plan `gnauralcity`, GCY-D13): the minimal product on
   GnauralCore, configuration over HostKitCore. `ui/` — the factory with one module (`GnauralCore/ui`),
   one boot file `src/boot/host.ts` (key prefix `gnauralcity-`, messages, the module's plugin), routes
-  `src/router/index.ts` (the bare `ShellLayout`, `#/` → `#/audio`); `server/` — the skeleton without
-  modules on port 3310 (quasar dev 9010), `app.cfg`, `AppCore.ini`/`AppCore.ico`. What does not work in
-  it yet is listed in the evidence of step GCY2.1 (the list only shrinks, GCY-D15).
+  `src/router/index.ts` (the bare `ShellLayout`, `#/` → `#/audio`); `server/` — the skeleton on port 3310
+  (quasar dev 9010) with ONE module since GCY3.8: GnauralCore's `createGnauralServerModule` (user-data
+  root `Gnauralcity` — `%LOCALAPPDATA%\Gnauralcity`, GCY-D27; diagnostics in its own `server/var`; no
+  `settings` passed — the module keeps its store in `<runtime>/var/gnaural-settings.json`, GCY-D24). No
+  ws module without a claim, so an unclaimed ws message is dropped. Its environment has the neutral
+  GCY-D38 names from the start, no `MW_*`: `HK_RUNTIME_DIR` (runtime folder, default `server/`),
+  `HK_WRITE_FENCE` (sandbox write fence), `HK_DEV=1` (set by `bun run dev`). `app.cfg`,
+  `AppCore.ini`/`AppCore.ico`. What does not work in it yet is listed in the evidence of step GCY2.1 and
+  updated by later steps (the list only shrinks, GCY-D15).
 - `BodyMonitorCore`, `VendorsCore`, `SpectrumCore`.
 
 `hosts.json` (workspace root) is the host registry (GCY-D32): one entry per host — ui/server
