@@ -28,17 +28,29 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   MindWave's case, GCY-D24 — the already-migrated settings store; it returns a HostKitCore module (`fetch`
   for `/api/audio/*`, `/api/project-settings`, `/api/new-project-defaults`, `/api/projects*`,
   `/api/fs/info`, `/api/ui-diag` in `server/server-routes.ts`; `dispose` stops the engine, the schedule
-  watcher and the file-browse server), the public API (`api`: transport, status, access roots,
-  `onScheduleLoaded`), a temporary `bridge` for the host's ws dispatcher (gone in GCY3.7) and
-  `startBackgroundTasks`. The render pipeline is `server/audio-render.ts`, the schedule dump
-  `server/schedule-dump.ts`. MindWave imports only the entry point — no deep paths in `server.ts`.
+  watcher and the file-browse server), since GCY3.7 its `ws` part (`server/server-ws.ts`,
+  `createGnauralWsHandler`: it CLAIMS the valid audio commands of the component and valid
+  `spectrogram:*` — `isGnauralWsMessage`, by shape, not by the `audio_` prefix — sends `audio_status` on
+  every socket open, cleans the socket's schedule subscription and spectrogram session on close, and
+  prints exactly one `[ui:ws] <type>` line per audio command before acting — uitest scenarios count
+  those lines), the public API (`api`: transport, status, access roots, `onScheduleLoaded` and, since
+  GCY3.7, `onTransportCommand` — `"start"`/`"stop"` for a client's `audio_start`/`audio_stop` over ws,
+  called synchronously as the first line of the branch, before `beginStart`/`stop`; calls of the API
+  itself are not commands; a listener's throw is not swallowed) and `startBackgroundTasks`. The
+  temporary `bridge` of GCY3.6 is gone (GCY3.7): the host needs only `api`. The render pipeline is
+  `server/audio-render.ts`, the schedule dump `server/schedule-dump.ts`. MindWave imports only the entry
+  point — no deep paths in `server.ts`.
 - `SharedPasCore` — shared Pascal units and the TS that is genuinely shared (`ts/json-line.ts`,
   `ts/sensor-events.ts`, `ts/log-chart.ts`; imported by relative path). Since GCY3.1 (GCY-D23) the
   browser↔server protocol lives with its owners — `GnauralCore/ui/protocol/` (audio, schedule, editor,
   projects, undo log, file browser, spectrogram), `BodyMonitorCore/ui/protocol.ts`, the shell's echo in
   `HostKitCore/server/ui-echo.ts`; a host assembles `BrowserMessage`/`ServerEvent` and `isBrowserMessage`
   from the parts (MindWave: `MindWaveCore/server/protocol.ts`, with replay and the session archive).
-  There is no `@protocol` alias any more.
+  There is no `@protocol` alias any more. Since GCY3.7 the EEG-mode audio commands
+  (`audio_alpha_relaxation_*`, `audio_sleep_drowse_*` — sent by BodyMonitorCore's game panels, served by
+  the MindWave host) are declared in `BodyMonitorCore/ui/protocol.ts` (`BodyMonitorAudioModeBrowserMessage`,
+  `isValidBodyMonitorAudioModeMessage`; same wire strings), not in GnauralCore's; the dead
+  `bodymonitor_request_*` and the prefix narrowing `isAudioBrowserMessage` were removed.
 - `HostKitCore` — the shared shell and build kit of the hosts (plan `gnauralcity`, GCY-D2): since
   GCY1.3 it holds `@panel` (`ui/panel`, with the `panel.*` locales) and `@tooltip` (`ui/tooltip`);
   the shell takes its key prefix from the host — since GCY1.5 one setting for the panel framework
@@ -73,11 +85,24 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   its test, the host imports them from HostKitCore). Since GCY3.6 the `/api` 404 tail
   (`{"error":"API route not found"}` — the GnauralCore client reads it as "server of an older build") is
   the skeleton's: `createHostFetch` answers it after ALL modules returned `null`; a module never answers
-  a foreign `/api` path.
-  `MindWaveCore/server/server.ts` stays the entry point and hands the skeleton two modules, in this
-  order: its own (logs and the session archive, the whole `/ws/ui` dispatcher until GCY3.7, `dispose` =
-  the replay temp file) and GnauralCore's (audio, projects, file browser; `dispose` = engine, watcher,
-  file-browse server) — the shutdown chain disposes them in list order. `bun run dev` runs the server under the dev watcher
+  a foreign `/api` path. Since GCY3.7 ws messages are routed by CLAIMS (`HostServerModuleWs.claims`): the
+  valid echo is answered by the skeleton; otherwise the parsed JSON is offered to the modules' `claims`
+  in list order and the FIRST claimant alone gets it; everything unclaimed (broken JSON included) goes to
+  every module WITHOUT `claims`; there is no `await` between the message's arrival and the module call.
+  A claim must check the shape: unclaimed invalid messages must still reach the host's
+  `invalid-message` answer.
+  `MindWaveCore/server/server.ts` stays the entry point and hands the skeleton three modules, in this
+  order: its own (logs and the session archive; ws WITHOUT a claim — `ui-ws-handler.ts` gets everything
+  GnauralCore does not claim: `invalid-json`/`invalid-message`, EEG modes over the public API, replay,
+  BodyMonitor and the archive tail; on open — `bodymonitor_status`; `dispose` = the replay temp file),
+  GnauralCore's (audio, projects, file browser, the audio/spectrogram ws part; `dispose` = engine,
+  watcher, file-browse server) and `mindwave-replay-open` — ONLY `ws.open`, sending the running replay's
+  snapshots: the skeleton calls `open` in list order, and this third module keeps the client's byte-exact
+  order bodymonitor_status → audio_status → replay snapshots (GCY3.7 decision O2, GCY-D12). It has no
+  `dispose` (nor `fetch`/`message`/`close`), so the shutdown chain stays MindWave → GnauralCore, in list
+  order. The replay releases its temp file on the module's transport commands
+  (`subscribeReplayToTransportCommands`, `server/replay-audio-control.ts`) and directly in the four EEG
+  branches. `bun run dev` runs the server under the dev watcher
   (`server/dev-watch.ts`, GCY-D30) instead of `bun --watch`, which on Windows never saw the other repos:
   it restarts the server — killing its tree by PID, engine included — on an edit of any file in the
   entry's import graph (`server/import-graph.ts`), in any repo; under it `HK_DEV_WATCHER=1` and
@@ -143,8 +168,9 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
   проверяется сборкой всех хостов реестра; ночью — шаги `gnauralcity-ui-*`). Своих тестов у
   Gnauralcity нет; его `server/` типизируется в программе `MindWaveCore/server` (ниже).
 - `MindWaveCore/server` — `bun run test` (замки хоста: ЭЭГ-старт и отмена звука, replay, разбор
-  сообщений браузера, перенос настроек компонента, умолчания нового проекта, правило полного
-  экспорта, сцепки с `uitest`; version-log-store и его сквозной конформанс, project-store,
+  сообщений браузера, перенос настроек компонента, умолчания нового проекта, запись загруженного
+  расписания в архив, разрез ws-диспетчера — `ui-ws-dispatch.test.ts` (GCY3.7), сцепки с `uitest`;
+  правило полного экспорта с GCY3.6 и ws-часть модуля с GCY3.7 — в наборе `GnauralCore`; version-log-store и его сквозной конформанс, project-store,
   кэш-манифест и fs-browser с GCY3.5 идут в наборе `GnauralCore` ниже; счётчик тестов здесь не
   пишем — он стареет молча, дважды уже стоял неверным, а актуальный печатает сам прогон). Только
   скриптом: он выставляет `NO_PROXY` ДО старта процесса, а Bun читает прокси один раз — иначе
