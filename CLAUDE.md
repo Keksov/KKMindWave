@@ -175,9 +175,12 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   start; tsc checks the folder in MindWave's server program, whose tsconfig carries the same key. Its
   environment has the neutral GCY-D38 names from the start, no `MW_*` (`readHostEnv` without fallbacks,
   GCY4.4): `HK_RUNTIME_DIR` (runtime folder, default `server/`),
-  `HK_WRITE_FENCE` (sandbox write fence), `HK_DEV=1` (set by `bun run dev`). `app.cfg`,
+  `HK_WRITE_FENCE` (sandbox write fence), `HK_DEV=1` (set by `bun run dev`), since GCY5.2
+  `HK_IDLE_TIMEOUT_SEC` (default 0 — F-0026; the uitest lock T-42 reads its form from `server.ts`). `app.cfg`,
   `AppCore.ini`/`AppCore.ico`. What does not work in it yet is listed in the evidence of step GCY2.1 and
-  updated by later steps (the list only shrinks, GCY-D15).
+  updated by later steps (the list only shrinks, GCY-D15). Since GCY5.2 the uitest AUDIO scenarios run against
+  Gnauralcity (`tests.json` `host: "gnauralcity"`, its own corpus `uitest/corpus/gnauralcity-forest`); MindWave
+  keeps the smoke, the EEG modes, archive/replay and the shell (`uitest/README.md`).
 - `BodyMonitorCore`, `VendorsCore`, `SpectrumCore`.
 
 `hosts.json` (workspace root) is the host registry (GCY-D32): one entry per host — ui/server

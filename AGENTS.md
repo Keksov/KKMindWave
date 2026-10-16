@@ -241,8 +241,16 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    unfenced fuzz run corrupts real files. **Хост песочницы** — `HK_UITEST_HOST` (GCY-D31, GCY5.1): id из
    `hosts.json`, по умолчанию `mindwave`; раннер ставит его из поля `host` записи `tests.json`, а поле
    обязательно у КАЖДОЙ записи (`validate-qa.js`) — новый аудио-сценарий выбирает хост сознательно, а
-   не молчанием. Корпус — свой на хост (`HOST_CORPORA`, `uitest/src/hosts.ts`); корпусный тест хоста
-   без корпуса краснеет в валидаторе и не запускается раннером. **На корпусе
+   не молчанием. С GCY5.2 **аудио-сценарии — на `gnauralcity`**; на `mindwave` — дым, ЭЭГ-режимы, архив и
+   replay, оболочка; у юнитов host — `mindwave` и ничего не выбирает. Ключ вида, корень данных и файл
+   Forest сценарий берёт от хоста (`viewKey`/`viewKeyPrefix`, `sandbox.dataRootDir`, корпус хоста —
+   `uitest/README.md`); литерал `mindwave-…`, `KKSoundCore` или `corpus/forest` в коде теста краснит
+   `validate-qa.js`. Корпус — свой на хост (`HOST_CORPORA`, `uitest/src/hosts.ts`: MindWave —
+   `corpus/forest`, Gnauralcity — `corpus/gnauralcity-forest`); корпусный тест хоста
+   без корпуса краснеет в валидаторе и не запускается раннером. Корпус нового хоста сеется копией посева
+   другого (`corpus-seed.ts --from-host=<id>`, порядок — в `uitest/README.md`), никогда не junction-ом. Пока у
+   корпуса нет ни одной записи журнала (свежий посев, восстановление), **пре-ролл длится ~6 минут** — откат
+   жмёт Ctrl+Z до потолка 3000 и сходится (365 с на посеве Gnauralcity 2026-10-16); это не зависание. **На корпусе
    откат восстанавливает файл и журнал, но НЕ секции проекта** (вид дорожки, раскладка, высоты):
    тест, который их меняет, обязан вернуть найденное состояние сам и создавать своё предусловие, а
    не предполагать его. 2026-08-17 новый T-35 оставил снятой галочку «Gnaural расписание» — и
@@ -292,8 +300,10 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    воспроизводятся, а вывод от этого не меняется. Расхождение между этой строкой и шагом раннера с 2026-09-16
    красит `validate-qa.js`. Для шагов, меняющих поведение дока (панельный фреймворк,
    хост в AudioPage, drag/минимап), дополнительно гоняется приёмочная проба
-   `MindWaveCore/uitest` → **`node src/probe-panel-dock.ts`** (приёмочные проверки реальными
-   жестами; требует свежего `bun run build` в `MindWaveCore/ui`).
+   `MindWaveCore/uitest` → **`HK_UITEST_HOST=gnauralcity node src/probe-panel-dock.ts`** (приёмочные
+   проверки реальными жестами; T-33 с GCY5.2 — на хосте `gnauralcity`, требует свежего `bun run build` в
+   `Gnauralcity/ui`). Шаг, меняющий раскладку самой оболочки MindWave (шапка, вкладки, `MainLayout`), гоняет
+   её ещё и на MindWave — без переменной, со свежей сборкой `MindWaveCore/ui`.
    С 2026-09-06 (решение владельца) в verify **условно** входит и SpectrumCore: для шагов, трогающих
    `SpectrumCore/`, обязательны пять pwsh-суит — `run-parity-tests.ps1 -Suite unit|golden|contract`,
    `run-ensure-range-locks.ps1`, `run-kernel-locks.ps1` (замки T-90, T-91, T-94, T-95, T-96). Они
