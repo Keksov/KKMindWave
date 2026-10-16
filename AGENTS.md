@@ -27,8 +27,7 @@ Binding rules (current AND future subsystems):
   ad-hoc sidecar files next to sources; binaries in the project folder (caches stay central,
   `tmp/` + manifest).
 - Server code whose output depends on project state (renders etc.) must fold that state into its
-  **cache key** (see `voiceMuteFingerprint` in `GnauralCore/server/audio-render.ts`; before GCY3.6 it lived
-  in `MindWaveCore/server/server.ts`).
+  **cache key** (see `voiceMuteFingerprint` in `GnauralCore/server/audio-render.ts`).
 
 ## Component contract: imports across repos are under a lock
 
@@ -39,8 +38,9 @@ hosts → modules → HostKitCore; a module imports no host, HostKitCore no modu
 the others; module → module only along `MODULE_DEPENDENCIES` (BodyMonitorCore → GnauralCore, never back),
 no cycles; no file in a host's `ui/`/`server/` is a copy, or mostly a copy, of a module, HostKitCore or
 SharedPasCore file.
-`validate-qa.js` holds all of this (block GCY4.2) over every code file of every repo, in each step's
+`validate-qa.js` holds all of this (its contract block) over every code file of every repo, in each step's
 verify and at night — a deep import builds, type-checks and passes every suite, so nothing else sees it.
+The entries themselves are listed in CLAUDE.md («Workspace layout», GnauralCore).
 
 - **Need something no entry gives?** Add an entry to the package's `exports` (`GnauralCore/ui/package.json`
   or `GnauralCore/server/package.json`) and regenerate every host's `tsconfig.hostkit.json` (CLAUDE.md,
@@ -236,12 +236,12 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    output to the owner as fact — an AI finding ("wave renders flat") survived a plausible story and
    died on a pixel metric (2026-08-04).
 4. **Runs go through the sandbox** (`HK_WRITE_FENCE`, `HK_RUNTIME_DIR`; port `HK_UITEST_PORT`, ready
-   sandbox `HK_SANDBOX_DIR` — GCY-D38; the old `MW_*` names are read as fallbacks until phase 6 of the
-   gnauralcity plan): write-through (JF-D2) puts editor edits into the source `.gnaural`, so an
-   unfenced fuzz run corrupts real files. **Хост песочницы** — `HK_UITEST_HOST` (GCY-D31, GCY5.1): id из
+   sandbox `HK_SANDBOX_DIR` — GCY-D38; the old `MW_*` names are not read since GCY6.1 — a set one only
+   prints a `[host-env]` line): write-through (JF-D2) puts editor edits into the source `.gnaural`, so an
+   unfenced fuzz run corrupts real files. **Хост песочницы** — `HK_UITEST_HOST` (GCY-D31): id из
    `hosts.json`, по умолчанию `mindwave`; раннер ставит его из поля `host` записи `tests.json`, а поле
    обязательно у КАЖДОЙ записи (`validate-qa.js`) — новый аудио-сценарий выбирает хост сознательно, а
-   не молчанием. С GCY5.2 **аудио-сценарии — на `gnauralcity`**; на `mindwave` — дым, ЭЭГ-режимы, архив и
+   не молчанием. **Аудио-сценарии — на `gnauralcity`**; на `mindwave` — дым, ЭЭГ-режимы, архив и
    replay, оболочка; у юнитов host — `mindwave` и ничего не выбирает. Ключ вида, корень данных и файл
    Forest сценарий берёт от хоста (`viewKey`/`viewKeyPrefix`, `sandbox.dataRootDir`, корпус хоста —
    `uitest/README.md`); литерал `mindwave-…`, `KKSoundCore` или `corpus/forest` в коде теста краснит
@@ -262,48 +262,43 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    8/8, а полдня чуть не ушло на разбор несуществующего дефекта.
 6. **Юнит-наборы обоих серверов входят в verify** — состав утверждён владельцем 2026-08-11
    («согласен с таким составом»), изъятие любого из трёх наборов требует такого же отдельного
-   слова (F-0012, 2026-08-08): помимо `GnauralCore` → **`bun run test`** в корне репо (с GCY3.2,
-   GCY-D28, тоже скриптом и по той же причине; скрипт GnauralCore — это `bun test ui server`), гоняем
-   `MindWaveCore/server` → **`bun run test`** (именно скриптом: он
-   выставляет `NO_PROXY` ДО старта процесса — Bun читает прокси один раз, и без этого тесты,
-   ходящие на loopback, падают на 502 вместо своего предмета; поймано на четырёх тестах файлового
-   браузера, которые с GCY3.5 идут в наборе `GnauralCore`). Набор жил вне процедуры около трёх
-   недель и накопил 11 красных, из которых ни один не был дефектом программы: устаревшие
-   ожидания (правка зеркальной точки циклического расписания, характеристики уже починенных
-   дефектов) плюс тот самый прокси. Набор ценен — он проверяет ровно то, что владелец ловил
-   руками: окно undo и redo-хвост после перезапуска, осиротевшие ветки, слияние. С GCY3.5
-   (GCY-D4) эти тесты — журнал версий и его конформанс, хранилище проектов, кэш-манифест,
-   файловый браузер — переехали со своим кодом в `GnauralCore/server` и идут скриптом
-   `GnauralCore`; у `MindWaveCore/server` остались замки хоста (ЭЭГ-старт и отмена звука, replay,
-   разбор сообщений браузера, перенос настроек компонента, умолчания нового проекта, запись
-   загруженного расписания в архив, сцепки с `uitest`). С GCY3.6 правило полного экспорта и замки
-   серверного модуля (ручки, события сессии, «компонент не импортирует хост») — тоже в `GnauralCore`.
-   С GCY3.7 (разрез ws-диспетчера) у хоста ещё и замок «разрез не изменил ответов ws»
-   (`ui-ws-dispatch.test.ts`: негодное и неизвестное → прежний `invalid-message`, аудио-команда → одна
-   строка `[ui:ws]` от модуля, ЭЭГ-режимы у хоста, порядок `open` и сборка модулей в `server.ts`);
-   ЭЭГ-старт, отмена звука и временный файл реплея (`audio-start-cancel`, `replay-temp-cleanup`) идут
-   через настоящий каркас с ws-частью модуля. Замки самой ws-части модуля (заявка по форме, команда
-   транспорта до действия, окно F-0042 у `audio_start`) — в `GnauralCore` (`server/server-ws.test.ts`),
-   заявки каркаса — в `HostKitCore` (`server/start.test.ts`).
-   С 2026-08-14 в verify входит и набор `MindWaveCore/ui` → **`bun test` без пути**; с GCY1.3
-   (2026-10-08, слово владельца «Набор едет с тестами») он гоняется в **`HostKitCore` → `bun test`
-   без пути**: все его тесты — panel и tooltip — переехали туда вместе со своим кодом. Обязателен
+   слова (F-0012, 2026-08-08): `GnauralCore` → **`bun run test`** в корне репо (GCY-D28; скрипт
+   GnauralCore — это `bun test ui server`) и `MindWaveCore/server` → **`bun run test`** — оба именно
+   скриптом: он выставляет `NO_PROXY` ДО старта процесса — Bun читает прокси один раз, и без этого
+   тесты, ходящие на loopback, падают на 502 вместо своего предмета (поймано на четырёх тестах
+   файлового браузера). Набор `MindWaveCore/server` жил вне процедуры около трёх недель и накопил 11
+   красных, из которых ни один не был дефектом программы: устаревшие ожидания (правка зеркальной
+   точки циклического расписания, характеристики уже починенных дефектов) плюс тот самый прокси.
+   Наборы ценны — они проверяют ровно то, что владелец ловил руками: окно undo и redo-хвост после
+   перезапуска, осиротевшие ветки, слияние. Что где: в `GnauralCore` — аудио-домен со своими тестами
+   (журнал версий и его конформанс, хранилище проектов, кэш-манифест, файловый браузер), правило
+   полного экспорта, замки серверного модуля (ручки, события сессии, «компонент не импортирует
+   хост») и его ws-части (`server/server-ws.test.ts`: заявка по форме, команда транспорта до
+   действия, окно F-0042 у `audio_start`); в `MindWaveCore/server` — замки хоста (ЭЭГ-старт и отмена
+   звука, replay, разбор сообщений браузера, перенос настроек компонента, умолчания нового проекта,
+   запись загруженного расписания в архив, сцепки с `uitest`) и «каркас не изменил ответов ws»
+   (`ui-ws-dispatch.test.ts`: негодное и неизвестное → `invalid-message`, аудио-команда → одна строка
+   `[ui:ws]` от модуля, ЭЭГ-режимы у хоста, порядок `open` и сборка модулей в `server.ts`); ЭЭГ-старт,
+   отмена звука и временный файл реплея (`audio-start-cancel`, `replay-temp-cleanup`) идут через
+   настоящий каркас с ws-частью модуля; заявки каркаса — в `HostKitCore` (`server/start.test.ts`).
+   С 2026-08-14 в verify входит и UI-набор оболочки — теперь это **`HostKitCore` → `bun test` без
+   пути** (весь репо — оболочка `ui/` с panel и tooltip, фабрика хоста, каркас `server/`; набор `MindWaveCore/ui`
+   переехал туда со своим кодом — слово владельца 2026-10-08 «Набор едет с тестами»). Обязателен
    для каждого шага, трогающего `MindWaveCore/ui/src/` или `HostKitCore/` (заведён ради
-   panel-layout-tree, PL-D9; порог опущен с
-   `ui/src/components/panel/` 2026-09-16 — папка в условии стареет ровно так же, как папка в
-   команде). **Пути в этой команде не пишем.** До 2026-09-16 здесь стояла папка
-   `src/components/panel`, и `ui/src/components/tooltip/tooltip-place.test.ts` не запускал НИКТО из
+   panel-layout-tree, PL-D9; порог опущен с `ui/src/components/panel/` 2026-09-16 — папка в условии
+   стареет ровно так же, как папка в команде). **Пути в этой команде не пишем.** До 2026-09-16
+   здесь стояла папка `src/components/panel`, и `tooltip-place.test.ts` не запускал НИКТО из
    следовавших этой строке — его гонял только ночной прогон, взявший всю папку ещё в августе
    (QS-D2, потом F-0065). Широкая команда ничего не стоит: обе команды порядка **0.1 с**, разница в
    пределах машинного разброса (замеряли дважды, на разных машинах), а тестов широкая гоняет на 24
    больше — 72 в 4 файлах против 48 в 3. Миллисекунды сюда не пишем: между машинами они не
-   воспроизводятся, а вывод от этого не меняется. Расхождение между этой строкой и шагом раннера с 2026-09-16
+   воспроизводятся, а вывод от этого не меняется. Расхождение между этой строкой и шагом раннера
    красит `validate-qa.js`. Для шагов, меняющих поведение дока (панельный фреймворк,
    хост в AudioPage, drag/минимап), дополнительно гоняется приёмочная проба
    `MindWaveCore/uitest` → **`HK_UITEST_HOST=gnauralcity node src/probe-panel-dock.ts`** (приёмочные
-   проверки реальными жестами; T-33 с GCY5.2 — на хосте `gnauralcity`, требует свежего `bun run build` в
-   `Gnauralcity/ui`). Шаг, меняющий раскладку самой оболочки MindWave (шапка, вкладки, `MainLayout`), гоняет
-   её ещё и на MindWave — без переменной, со свежей сборкой `MindWaveCore/ui`.
+   проверки реальными жестами; T-33 идёт на хосте `gnauralcity` и требует свежего `bun run build` в
+   `Gnauralcity/ui`). Шаг, меняющий раскладку самой оболочки MindWave (шапка, вкладки, `MainLayout`),
+   гоняет её ещё и на MindWave — без переменной, со свежей сборкой `MindWaveCore/ui`.
    С 2026-09-06 (решение владельца) в verify **условно** входит и SpectrumCore: для шагов, трогающих
    `SpectrumCore/`, обязательны пять pwsh-суит — `run-parity-tests.ps1 -Suite unit|golden|contract`,
    `run-ensure-range-locks.ps1`, `run-kernel-locks.ps1` (замки T-90, T-91, T-94, T-95, T-96). Они
@@ -325,7 +320,7 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    владельца 2026-09-22: «Согласен с твоими предложениями» — это и есть отдельное слово, которого
    требует п. 6 для изъятия набора). Правка только интерфейса модуля (`GnauralCore/ui`,
    `MindWaveCore/ui/src`, `HostKitCore/ui`) → тесты тронутых файлов, у модуля (`GnauralCore`) —
-   `bun test ui`, у хоста и оболочки — `bun test` без пути в `HostKitCore` (GCY1.3),
+   `bun test ui`, у хоста и оболочки — `bun test` без пути в `HostKitCore`,
    `bun run typecheck` и `bun run build` хоста, и живая проба, если шаг её заводит или она читает
    тронутое. **Вместе с `bun run typecheck` хоста всегда — и `bun run typecheck` в
    `MindWaveCore/server`** (~3–4 с, звука нет; QF14, слово владельца 2026-10-07 «Да: server typecheck
@@ -333,10 +328,11 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    их API, ломающую серверного потребителя, ловит только она (замер критика QF14: хост 0 ошибок,
    сервер +20). Серверные наборы (`GnauralCore/server` → `bun run test`, `MindWaveCore/server` → `bun
    run test`; оба скриптом, с `NO_PROXY`, GCY-D28) — когда тронуты сервер, движок, протокол
-   браузер↔сервер или паскалевский `cli/`. Протокол с
-   GCY3.1 (GCY-D23) разрезан по владельцам: `GnauralCore/ui/protocol/`, `BodyMonitorCore/ui/protocol.ts`,
-   эхо оболочки `HostKitCore/server/ui-echo.ts`, сборка хоста `MindWaveCore/server/protocol.ts`, общее —
-   `SharedPasCore/ts/` (`json-line.ts`, `sensor-events.ts`, `log-chart.ts`). **Полная цепочка всех наборов обязательна** на каждом PAUSE-шаге и в ночном
+   браузер↔сервер или паскалевский `cli/`. Протокол разрезан по владельцам (GCY-D23):
+   `GnauralCore/ui/protocol/`, `BodyMonitorCore/ui/protocol.ts`, эхо оболочки
+   `HostKitCore/server/ui-echo.ts`, сборка хоста `MindWaveCore/server/protocol.ts`, общее —
+   `SharedPasCore/ts/` (`json-line.ts`, `sensor-events.ts`, `log-chart.ts`). **Полная цепочка всех
+   наборов обязательна** на каждом PAUSE-шаге и в ночном
    прогоне — именно она не даёт набору снова сгнить вне процедуры, как F-0012. Это не противоречит
    запрету выше «не сужай команду шага до папки»: тот запрет про команды шагов ночного прогона в
    `verify-steps.ts`, а не про выбор набора координатором для одной правки.
@@ -352,7 +348,7 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    красит `validate-qa.js`). Команда в корне `GnauralCore`: bash `GNAURAL_AUDIO_TESTS=1 bun run test`;
    PowerShell `$env:GNAURAL_AUDIO_TESTS='1'; try { bun run test } finally { Remove-Item Env:GNAURAL_AUDIO_TESTS }`
    — иначе флаг останется в сессии (скрипт `test` корневого `package.json` GnauralCore — это
-   `bun test ui server` с `NO_PROXY`, GCY3.2; флаг доходит до тестов сквозь `bun run`, сверено
+   `bun test ui server` с `NO_PROXY`; флаг доходит до тестов сквозь `bun run`, сверено
    пробой на самом `gnaural-audio-locks.ts`). Звуковой ли файл, решает измерение, а не память: звук даёт только
    `{"cmd":"start"}` к `Gnaural.exe --server` или `Gnaural.exe <файл>` без `-o`. Замки на
    `gnaural-fake-engine` (stop-refusal, stop-start-window) и `gnaural-stdin-latency` (только
@@ -361,7 +357,7 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    Красное с «Pa_OpenDefaultStream failed: Unanticipated host error» — состояние машины, а не
    дефект: смотреть устройство вывода по умолчанию (`Get-PnpDevice -Class AudioEndpoint`), не
    исправно ли оно только на бумаге (2026-09-18: отключённая гарнитура была по умолчанию).
-   **Без собранных exe наборы красные** (GCY3.3, слово владельца 2026-10-13 «Красное, выключатель»):
+   **Без собранных exe наборы красные** (слово владельца 2026-10-13 «Красное, выключатель»):
    нет `Gnaural.exe` или воркера спектра — у каждого файла с замками на них один падающий тест с
    объяснением, в `GnauralCore` и в `MindWaveCore/server`. Машина без сборки (бутстрап с
    `--skip-build`; воркер бутстрап не строит вовсе) пропускает их только явно — `GNAURAL_EXE_LOCKS=skip`,
@@ -382,7 +378,7 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
 
 The editor carries a built-in profiling apparatus (client `PERF_LOG_ENABLED` in
 `GnauralCore/ui/composables/perf-log.ts`, server `UNDO_LOG_PERF_LOG_ENABLED` in
-`GnauralCore/server/undo-log-perf-log.ts` since GCY3.5), written during the undo-journal slowdown hunt
+`GnauralCore/server/undo-log-perf-log.ts`), written during the undo-journal slowdown hunt
 (2026-07-22/23). It is **off by default** and **must never be left on** — `app.config.performance`
 alone dominated the very numbers it was producing.
 
@@ -392,21 +388,21 @@ read the file directly). Background: `MindWaveCore/docs/undo-journal-row-actions
 
 ## Journal trail: в DEV включён всегда
 
-Журнальный след (`MindWaveCore/server/var/ui-diag.log`; с GCY3.5 его пишет
-`GnauralCore/server/ui-diag-log.ts` в каталог диагностики, который задаёт хост, — MindWave отдаёт
-свой `server/var`, GCY-D26) — это ДРУГОЙ аппарат, и правило у него обратное
+Журнальный след (`server/var/ui-diag.log` хоста — `MindWaveCore/server/var`, `Gnauralcity/server/var`;
+его пишет `GnauralCore/server/ui-diag-log.ts` в каталог диагностики, который задаёт хост, GCY-D26) —
+это ДРУГОЙ аппарат, и правило у него обратное
 перфовому. Он пишется двумя половинами, и по отдельности они бесполезны: клиент
 `JOURNAL_DIAG_ENABLED` (`GnauralCore/ui/composables/journal-diag.ts`) и сервер
-`JOURNAL_SRV_DIAG_MANUAL` (`GnauralCore/server/server-module.ts` с GCY3.6; до него — `MindWaveCore/server/server.ts`).
+`JOURNAL_SRV_DIAG_MANUAL` (`GnauralCore/server/server-module.ts`).
 
 **Слово владельца 2026-08-20: «в режиме DEV его нужно всегда включать автоматически».** Поэтому у
 обеих половин ручной выключатель остался только для прода (AppCore, `quasar build`, песочница
 uitest), а в дев-режиме след горит безусловно:
 
-- сервер — `HK_DEV=1` (GCY-D38, у обоих хостов; прежнее `MW_DEV=1` MindWave читает запасным до фазы 6),
+- сервер — `HK_DEV=1` (GCY-D38, у обоих хостов; прежнее `MW_DEV` с GCY6.1 не читается),
   который `bun run dev` выставляет ПЕРЕД стартом процесса (`server/package.json`, тем же приёмом, каким
   `bun run test` выставляет `NO_PROXY`);
-  прод запускает `bun run server.ts` без неё; с GCY3.6 хост передаёт этот признак серверному модулю
+  прод запускает `bun run server.ts` без неё; хост передаёт этот признак серверному модулю
   компонента параметром `dev`;
 - клиент — `import.meta.env.DEV` от Vite (`quasar dev` — да, сборка — нет).
 
@@ -419,10 +415,10 @@ uitest), а в дев-режиме след горит безусловно:
 ## UI: tooltips (Vue/Quasar)
 
 **All tooltips in the project go through ONE shared component** — `@tooltip/AppTooltip.vue`
-(`HostKitCore/ui/tooltip/` since GCY1.3), handed to every repo by the `@tooltip` Vite alias +
+(`HostKitCore/ui/tooltip/`), handed to every repo by the `@tooltip` Vite alias +
 `tsconfig` path (both derived by the HostKitCore host UI factory from `SHELL_ALIASES` in
 `HostKitCore/ui/factory/host-ui.ts` — each host's vite aliases and its generated
-`tsconfig.hostkit.json`; since GCY1.6), exactly like
+`tsconfig.hostkit.json`), exactly like
 `@panel/PanelWindow.vue` (PW-D8; `HostKitCore/ui/panel/`). Import it from any repo:
 
 ```ts

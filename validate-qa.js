@@ -94,7 +94,7 @@ if (testsDoc) {
       errors.push(`${t.id}: enabled but guards no invariant`);
     }
     // corpusSafe:false is what keeps a destructive test off the persistent corpus — the runner then
-    // withholds MW_SANDBOX_DIR and skips the rollback. It is a claim about the test, so it must say
+    // withholds HK_SANDBOX_DIR and skips the rollback. It is a claim about the test, so it must say
     // why: a bare flag is unreviewable, and the reason is what a later session weighs before putting
     // the test back on the corpus. `true` is the default and is never written out.
     if ("corpusSafe" in t) {
