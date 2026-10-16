@@ -231,8 +231,10 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
 3. **A finding is a hypothesis until reproduced instrumentally.** Never report raw fuzz or AI-agent
    output to the owner as fact — an AI finding ("wave renders flat") survived a plausible story and
    died on a pixel metric (2026-08-04).
-4. **Runs go through the sandbox** (`MW_WRITE_FENCE`, `MW_RUNTIME_DIR`): write-through (JF-D2) puts
-   editor edits into the source `.gnaural`, so an unfenced fuzz run corrupts real files. **На корпусе
+4. **Runs go through the sandbox** (`HK_WRITE_FENCE`, `HK_RUNTIME_DIR`; port `HK_UITEST_PORT`, ready
+   sandbox `HK_SANDBOX_DIR` — GCY-D38; the old `MW_*` names are read as fallbacks until phase 6 of the
+   gnauralcity plan): write-through (JF-D2) puts editor edits into the source `.gnaural`, so an
+   unfenced fuzz run corrupts real files. **На корпусе
    откат восстанавливает файл и журнал, но НЕ секции проекта** (вид дорожки, раскладка, высоты):
    тест, который их меняет, обязан вернуть найденное состояние сам и создавать своё предусловие, а
    не предполагать его. 2026-08-17 новый T-35 оставил снятой галочку «Gnaural расписание» — и
@@ -383,8 +385,9 @@ read the file directly). Background: `MindWaveCore/docs/undo-journal-row-actions
 обеих половин ручной выключатель остался только для прода (AppCore, `quasar build`, песочница
 uitest), а в дев-режиме след горит безусловно:
 
-- сервер — `MW_DEV=1` (у Gnauralcity — `HK_DEV=1`, GCY-D38), который `bun run dev` выставляет ПЕРЕД
-  стартом процесса (`server/package.json`, тем же приёмом, каким `bun run test` выставляет `NO_PROXY`);
+- сервер — `HK_DEV=1` (GCY-D38, у обоих хостов; прежнее `MW_DEV=1` MindWave читает запасным до фазы 6),
+  который `bun run dev` выставляет ПЕРЕД стартом процесса (`server/package.json`, тем же приёмом, каким
+  `bun run test` выставляет `NO_PROXY`);
   прод запускает `bun run server.ts` без неё; с GCY3.6 хост передаёт этот признак серверному модулю
   компонента параметром `dev`;
 - клиент — `import.meta.env.DEV` от Vite (`quasar dev` — да, сборка — нет).

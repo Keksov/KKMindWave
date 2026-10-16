@@ -119,7 +119,12 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   → exit), the HTTP helpers `jsonResponse`/`errorResponse`/`parseJsonBody` and, since GCY3.6,
   `parseBooleanQuery` (`server/http.ts`) and the
   loopback guards (`server/loopback.ts`; `GnauralCore/server/fs-browser-server.ts` re-exports them for
-  its test, the host imports them from HostKitCore). Since GCY3.6 the `/api` 404 tail
+  its test, the host imports them from HostKitCore). Since GCY4.4 a host reads its environment with
+  `readHostEnv` (`server/host-env.ts`, GCY-D38): neutral `HK_*` names (`HK_RUNTIME_DIR`, `HK_WRITE_FENCE`,
+  `HK_DEV`, `HK_IDLE_TIMEOUT_SEC`; uitest's `HK_UITEST_PORT`/`HK_SANDBOX_DIR` through
+  `MindWaveCore/uitest/src/uitest-env.ts`), an empty value counts as unset; MindWave's old `MW_*` names
+  are read as fallbacks until phase 6, each hit printing one `[host-env]` line (`MW_UI_ONLY` stays — it
+  is BodyMonitor's). Since GCY3.6 the `/api` 404 tail
   (`{"error":"API route not found"}` — the GnauralCore client reads it as "server of an older build") is
   the skeleton's: `createHostFetch` answers it after ALL modules returned `null`; a module never answers
   a foreign `/api` path. Since GCY3.7 ws messages are routed by CLAIMS (`HostServerModuleWs.claims`): the
@@ -167,7 +172,8 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   as `@gnauralcore/server` through the `paths` of its own `server/tsconfig.json` (that key only): Bun
   resolves a name by the tsconfig nearest to the importing file, so without it the server does not
   start; tsc checks the folder in MindWave's server program, whose tsconfig carries the same key. Its
-  environment has the neutral GCY-D38 names from the start, no `MW_*`: `HK_RUNTIME_DIR` (runtime folder, default `server/`),
+  environment has the neutral GCY-D38 names from the start, no `MW_*` (`readHostEnv` without fallbacks,
+  GCY4.4): `HK_RUNTIME_DIR` (runtime folder, default `server/`),
   `HK_WRITE_FENCE` (sandbox write fence), `HK_DEV=1` (set by `bun run dev`). `app.cfg`,
   `AppCore.ini`/`AppCore.ico`. What does not work in it yet is listed in the evidence of step GCY2.1 and
   updated by later steps (the list only shrinks, GCY-D15).
