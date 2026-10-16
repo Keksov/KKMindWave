@@ -11,11 +11,15 @@ Binding rules (current AND future subsystems):
 - New per-file state = a **project section** (one subsystem = one section, opaque JSON). Client:
   `readProjectSectionFor` / `writeProjectSectionFor` from `GnauralCore/ui/composables/use-project.ts`
   (debounce + flush-on-switch/unload are built in). Server: the `projectStore` singleton. By these
-  paths only INSIDE GnauralCore: a host or another module takes them through a declared entry of the
-  component's package — none exports them yet, so the first such need adds the entry (a deep path is
-  refused, see «Component contract» below).
-- **Register the section name** in the guide's registry table in the same commit — an unregistered
-  name risks silently corrupting another subsystem's section.
+  paths only INSIDE GnauralCore. A HOST's section (owner 2026-10-16) is named `<host key prefix><name>`
+  — the prefix of its view keys (`mindwave-…`, `gnauralcity-…`) — and goes through a NEW entry of the
+  component that puts the prefix on by itself; that entry is added with the first host section, not
+  before (until then a host writes no section; a deep path is refused, see «Component contract» below).
+- **Register the section name** in the same commit, twice: in the component's registry
+  `GnauralCore/ui/project-sections.ts` and in the guide's table — an unregistered name risks silently
+  corrupting another subsystem's section. A component name is lowerCamelCase with no `-` (the hyphen
+  is the host prefix's). Held by `GnauralCore/server/project-sections.test.ts` (code ⇔ registry) and
+  `validate-qa.js` (registry ⇔ guide).
 - Settings follow **editor defaults + project overrides** (PR-D13): the project stores only its own
   values; an absent section/key means the editor default applies — never seed defaults into it.
 - **Never**: new localStorage keys keyed by file path (pre-project pattern — the existing dual-writes

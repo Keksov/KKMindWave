@@ -1114,6 +1114,7 @@ const CONTRACT = {
       // This validator reads the workspace by path — it is tooling, not a product.
       { file: "validate-qa.js", target: "server/gnaural-audio-locks.ts", why: "imports the audio-lock flag's name (NP-D34)" },
       { file: "validate-qa.js", target: "server/server-module.ts", why: "the file the dev-watch graph must reach (GCY4.1 e)" },
+      { file: "validate-qa.js", target: "ui/project-sections.ts", why: "imports the component's section registry to compare the guide's table (GCY4.4)" },
     ],
   },
 };
@@ -1565,6 +1566,76 @@ let outsideContract = null;
   }
 }
 
+// --- the guide's section registry IS the component's (GCY4.4, owner's decision 2026-10-16) ---------------
+// The names of a file's project sections are the owner's data (`project.scp.json`); one name written by two
+// owners silently overwrites the other. The component lists its own in code — `GnauralCore/ui/project-sections.ts`,
+// held against every name its code reads or writes by `GnauralCore/server/project-sections.test.ts` — and the
+// developer guide (`docs/project-store/project-store-api.md`, «Section registry») lists them for people. Before
+// GCY4.4 the two had drifted: five sections the component had been writing for months were missing from the
+// table. GnauralCore's own suite never reads MindWaveCore, so the table is compared HERE: its first column, one
+// name in backquotes per row, must be exactly the code's list — a row too many, a row missing, a repeated row
+// and a row whose first cell is not one `name` are each an error. A host's own section (`<host key prefix>…`)
+// is not the component's and is listed apart, under «Host sections» of the same guide — not in this table.
+let sectionRegistryRows = null;
+{
+  const registryPath = join(workspaceDir, "GnauralCore", "ui", "project-sections.ts");
+  const guidePath = join(repoRoot, "docs", "project-store", "project-store-api.md");
+  const show = (p) => relative(workspaceDir, p).replaceAll("\\", "/");
+  let codeNames = null;
+  try {
+    codeNames = (await import(pathToFileURL(registryPath).href)).PROJECT_SECTION_NAMES ?? null;
+    if (!Array.isArray(codeNames)) {
+      errors.push(`${show(registryPath)}: exports no PROJECT_SECTION_NAMES — the guide's section registry cannot be compared with the component's (GCY4.4)`);
+      codeNames = null;
+    }
+  } catch (e) {
+    errors.push(`${show(registryPath)} cannot be imported — the guide's section registry cannot be compared with the component's (GCY4.4): ${e.message}`);
+  }
+  let guideNames = null;
+  if (!existsSync(guidePath)) {
+    errors.push(`missing ${show(guidePath)} — the project section registry of AGENTS.md («Per-file data») (GCY4.4)`);
+  } else {
+    const lines = readFileSync(guidePath, "utf8").replace(/\r\n/g, "\n").split("\n");
+    const start = lines.findIndex((l) => /^##\s+Section registry\s*$/.test(l));
+    if (start < 0) {
+      errors.push(`${show(guidePath)}: no «## Section registry» heading — the section table cannot be found (GCY4.4)`);
+    } else {
+      const next = lines.findIndex((l, i) => i > start && /^##\s/.test(l));
+      const rows = lines
+        .slice(start + 1, next < 0 ? lines.length : next)
+        .map((l, i) => ({ l, n: start + 2 + i }))
+        .filter((r) => r.l.startsWith("|"));
+      if (rows.length < 2 || !/^\|\s*-/.test(rows[1].l)) {
+        errors.push(`${show(guidePath)}: «Section registry» holds no table (header + separator) (GCY4.4)`);
+      } else {
+        guideNames = [];
+        // The table's first two lines are its header and the separator; every other row names one section.
+        for (const { l, n } of rows.slice(2)) {
+          const m = /^\|\s*`([^`|]+)`\s*\|/.exec(l);
+          if (m === null) errors.push(`${show(guidePath)}:${n}: a section row's first cell must be one name in backquotes — \`name\` (GCY4.4)`);
+          else if (guideNames.includes(m[1])) errors.push(`${show(guidePath)}:${n}: section "${m[1]}" is listed twice (GCY4.4)`);
+          else guideNames.push(m[1]);
+        }
+      }
+    }
+  }
+  if (codeNames !== null && guideNames !== null) {
+    for (const name of guideNames.filter((x) => !codeNames.includes(x))) {
+      errors.push(
+        `${show(guidePath)}: section "${name}" is in the guide's registry but not in ${show(registryPath)} — no code of the component ` +
+          `reads or writes it under that name; remove the row, or register the section in the code (GCY4.4)`,
+      );
+    }
+    for (const name of codeNames.filter((x) => !guideNames.includes(x))) {
+      errors.push(
+        `${show(guidePath)}: section "${name}" of ${show(registryPath)} has no row in the guide's registry — add it ` +
+          `(owner, shape, step) in the same commit that registers the section (AGENTS.md «Per-file data», GCY4.4)`,
+      );
+    }
+    sectionRegistryRows = guideNames.length;
+  }
+}
+
 // --- findings ---------------------------------------------------------------------------------
 const STATUSES = new Set(["new", "triage", "confirmed", "rejected", "planned", "fixed", "regressed"]);
 const VERDICTS = new Set(["bug", "by-design", "wontfix"]);
@@ -1647,6 +1718,7 @@ console.log(
     `the dev-watch graph reaches GnauralCore's server module in ${hostGraphsReachingComponent ?? "?"} host(s); ` +
     `${contractRefCount ?? "?"} reference(s) into the component hold its contract, ${contractRepoEdges ?? "?"} repo-to-repo import edge(s) keep the layers ` +
     `without a cycle, no host file copies one of ${copySourceFiles ?? "?"} module/kit/shared files; ` +
+    `the guide's ${sectionRegistryRows ?? "?"} project section(s) are the component's registry; ` +
     `all refs resolve; ` +
     `${openLocks} finding(s) awaiting a fix.`,
 );
