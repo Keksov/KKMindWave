@@ -191,7 +191,9 @@ if (testsDoc && runnerSteps) {
 // and another does not is the same silent drop-out as a test file run by nothing (F-0065).
 // A broken registry is refused loudly, and the well-formed entries are still checked below — one bad
 // entry must not switch the checks off for the others.
-const HOST_FIELDS = ["id", "title", "repo", "uiDir", "serverDir", "dataRootName", "route"];
+// GCY5.2 (GCY-D22, GCY-D31): `viewKeyPrefix` — the prefix of the host's view keys in localStorage, which uitest
+// needs to seed and read them on the host it runs against; checked below against the host's boot file.
+const HOST_FIELDS = ["id", "title", "repo", "uiDir", "serverDir", "dataRootName", "route", "viewKeyPrefix"];
 // The well-formed entries, each with absolute uiAbs/serverAbs; null when there is no list to read.
 let hosts = null;
 {
@@ -267,6 +269,69 @@ let hosts = null;
     }
   }
 }
+// GCY5.2 — the TypeScript compiler of the QA home, for the checks below that read code as code (string literals
+// and calls, never comments). The contract lock further down imports the same file on its own.
+const qaTsMain = join(repoRoot, "ui", "node_modules", "typescript", "lib", "typescript.js");
+let qaTs = null;
+try {
+  qaTs = (await import(pathToFileURL(qaTsMain).href)).default;
+} catch (e) {
+  errors.push(`${qaTsMain.slice(workspaceDir.length + 1)} cannot be imported — the host view-key prefixes and the uitest host literals cannot be checked: ${e.message}; run \`bun install\` in MindWaveCore/ui`);
+}
+/** Every string-like node of a TS file: literals, no-substitution templates and template parts — comments are not nodes. */
+const stringNodesOf = (aFile, aText, aVisit) => {
+  const sf = qaTs.createSourceFile(aFile, aText, qaTs.ScriptTarget.Latest, true, qaTs.ScriptKind.TS);
+  const walk = (node) => {
+    if (qaTs.isStringLiteralLike(node) || qaTs.isTemplateHead(node) || qaTs.isTemplateMiddle(node) || qaTs.isTemplateTail(node)) {
+      aVisit(node, sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1);
+    }
+    qaTs.forEachChild(node, walk);
+  };
+  walk(sf);
+  return sf;
+};
+// GCY5.2 (GCY-D22, GCY-D32): the registry's `viewKeyPrefix` of a host IS the prefix its own boot code sets —
+// `configureHostKeys({ keyPrefix: '…' })` (or its thin entry `configurePanelKit`) with a literal, exactly once in the
+// host's `<uiDir>/src/boot/*.ts`. uitest seeds and reads the host's view keys under the registry's prefix; a registry
+// that drifted from the boot file would make every such seeding a silent no-op on that host. None, two, or a
+// non-literal prefix — red: then the registry has nothing to be checked against. Prefixes are distinct per host.
+if (hosts !== null && qaTs !== null) {
+  const seenPrefixes = new Map();
+  for (const h of hosts) {
+    const bootDir = join(h.uiAbs, "src", "boot");
+    const sites = [];
+    for (const name of existsSync(bootDir) ? readdirSync(bootDir).filter((f) => /\.ts$/.test(f)).sort() : []) {
+      const file = join(bootDir, name);
+      const sf = qaTs.createSourceFile(file, readFileSync(file, "utf8"), qaTs.ScriptTarget.Latest, true, qaTs.ScriptKind.TS);
+      const walk = (node) => {
+        if (qaTs.isCallExpression(node) && qaTs.isIdentifier(node.expression) && ["configureHostKeys", "configurePanelKit"].includes(node.expression.text)) {
+          const options = node.arguments[0];
+          const prop = options !== undefined && qaTs.isObjectLiteralExpression(options)
+            ? options.properties.find((p) => qaTs.isPropertyAssignment(p) && p.name.getText(sf) === "keyPrefix")
+            : undefined;
+          const value = prop !== undefined && qaTs.isStringLiteralLike(prop.initializer) ? prop.initializer.text : null;
+          sites.push({ at: `${h.uiDir}/src/boot/${name}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}`, call: node.expression.text, value });
+        }
+        qaTs.forEachChild(node, walk);
+      };
+      walk(sf);
+    }
+    const who = `hosts.json: "${h.id}" viewKeyPrefix ${JSON.stringify(h.viewKeyPrefix)}`;
+    if (sites.length !== 1) {
+      errors.push(
+        `${who}: the host's boot files (${h.uiDir}/src/boot/*.ts) set the key prefix ${sites.length} time(s)` +
+          `${sites.length === 0 ? "" : ` (${sites.map((s) => s.at).join(", ")})`} — exactly one configureHostKeys({ keyPrefix: '…' }) is the source the registry is checked against (GCY-D22, GCY5.2)`,
+      );
+    } else if (sites[0].value === null) {
+      errors.push(`${who}: ${sites[0].at} — ${sites[0].call} without a literal keyPrefix; the registry cannot be checked against it (GCY-D22, GCY5.2)`);
+    } else if (sites[0].value !== h.viewKeyPrefix) {
+      errors.push(`${who} differs from ${sites[0].at}: ${sites[0].call}({ keyPrefix: ${JSON.stringify(sites[0].value)} }) — uitest would seed the host's view keys under a name it never reads (GCY-D22, GCY5.2)`);
+    }
+    const clash = seenPrefixes.get(h.viewKeyPrefix);
+    if (clash !== undefined) errors.push(`${who} is also the prefix of "${clash}" — a host's view keys are its own (GCY-D22, GCY5.2)`);
+    seenPrefixes.set(h.viewKeyPrefix, h.id);
+  }
+}
 // Each registered host must be BUILT and its production code TYPE-CHECKED by a runner step in the
 // host's own ui directory: the night runs nothing it is not told to, and a host with no such step is
 // a product whose breakage nobody sees until it is launched (GCY-D19). A step is recognised by what it
@@ -333,6 +398,10 @@ if (testsDoc) {
       seenDirs.set(key, id);
     }
   }
+  // GCY5.2 (supervisor's decision 1): a unit lock is run by the verify steps of its repo, never by the uitest runner
+  // (corpus-runner drops kind=unit), so its `host` selects nothing — it is written as the QA home's host, one value,
+  // so that no record pretends a unit runs "on Gnauralcity".
+  const qaHomeHostId = hosts?.find((h) => norm(h.uiAbs) === norm(join(repoRoot, "ui")))?.id ?? null;
   for (const t of testsDoc.tests ?? []) {
     if (!("host" in t)) {
       errors.push(`${t.id}: missing field host — the hosts.json id of the host the runner gives the test ("mindwave" for MindWave) (GCY-D31)`);
@@ -344,12 +413,99 @@ if (testsDoc) {
       continue;
     }
     testsPerHost[t.host] = (testsPerHost[t.host] ?? 0) + 1;
+    if (t.kind === "unit" && qaHomeHostId !== null && t.host !== qaHomeHostId) {
+      errors.push(
+        `${t.id}: kind unit with host "${t.host}" — a unit is run by the verify steps of its repo, not by the uitest runner, ` +
+          `so its host selects nothing; write the QA home's host "${qaHomeHostId}" (GCY5.2)`,
+      );
+    }
     if (hostCorpora !== null && t.state !== "removed" && t.kind !== "unit" && t.corpusSafe !== false && !Object.hasOwn(hostCorpora, t.host)) {
       errors.push(
         `${t.id}: runs on the corpus (corpusSafe is not false) of host "${t.host}", which has no uitest corpus — declare one in ` +
           `HOST_CORPORA (uitest/src/hosts.ts) and seed it, or give the test corpusSafe:false with its reason (GCY-D31)`,
       );
     }
+  }
+
+  // GCY5.2 (supervisor's decision 14): a uitest test names its host's things THROUGH THE REGISTRY, never by a
+  // MindWave literal. Since GCY5.2 most scenarios run against Gnauralcity, where `mindwave-…` view keys are
+  // never read (GCY-D22), `<sandbox>/localappdata/KKSoundCore` does not exist (GCY-D27) and `corpus/forest` is
+  // another host's corpus (GCY-D31) — such a literal makes a seeding silently void or a path silently foreign,
+  // and the scenario passes or fails on something else. Held over the code (string literals, template parts and
+  // the literal arguments of one call, e.g. join(dir, "corpus", "forest")) of every catalog test file under
+  // uitest/src that is not a unit or removed, and of every uitest module it imports — comments are free.
+  // The way instead: `viewKey(rest)` / `viewKeyPrefix()` and `sandbox.dataRootDir` / `dataRootOf(dir)` /
+  // `projectsRootOf(dir)` (uitest/src/hosts.ts, project-dir.ts), the process host's corpus (corpus-seed.ts).
+  // Exceptions are listed with their reason; an exception that matches nothing reddens, like CONTRACT.
+  if (qaTs !== null) {
+    const uitestSrc = join(repoRoot, "uitest", "src");
+    const HOST_LITERAL_EXCEPTIONS = [
+      { text: "mindwave-uitest", why: "the name of uitest's own temp folder (%TEMP%/mindwave-uitest), not a view key" },
+      { text: "mindwave-gnaural-replay-", why: "the temp-file prefix of MindWave's replay (MindWaveCore/server/replay-audio-control.ts) — T-85 stays on MindWave" },
+    ];
+    // Files where the literal IS the declaration the rule points to.
+    const DECLARATION_FILES = new Map([["hosts.ts", "declares HOST_CORPORA — the one place a corpus path is written"]]);
+    const exceptionUsed = new Set();
+    const queue = [];
+    for (const t of testsDoc.tests ?? []) {
+      if (t.kind === "unit" || t.state === "removed" || typeof t.file !== "string" || !t.file.startsWith("uitest/src/")) continue;
+      queue.push(join(repoRoot, ...t.file.split("/")));
+    }
+    const seenFiles = new Set();
+    const hits = [];
+    while (queue.length > 0) {
+      const file = queue.shift();
+      if (seenFiles.has(norm(file)) || !existsSync(file)) continue;
+      seenFiles.add(norm(file));
+      const rel = relative(repoRoot, file).replaceAll("\\", "/");
+      const text = readFileSync(file, "utf8");
+      const sf = stringNodesOf(file, text, (node, line) => {
+        let literal = node.text;
+        for (const e of HOST_LITERAL_EXCEPTIONS) {
+          if (literal.includes(e.text)) {
+            exceptionUsed.add(e.text);
+            literal = literal.replaceAll(e.text, "");
+          }
+        }
+        const problems = [];
+        if (/(?:^|[^A-Za-z0-9_-])mindwave-[A-Za-z]/.test(literal)) problems.push("a MindWave view key — use viewKey(rest) / viewKeyPrefix() of uitest/src/hosts.ts");
+        if (literal.includes("KKSoundCore")) problems.push("MindWave's data root — use sandbox.dataRootDir / dataRootOf(dir) / projectsRootOf(dir)");
+        let path = literal.replaceAll("\\", "/");
+        const parent = node.parent;
+        if (qaTs.isCallExpression(parent) && parent.arguments.includes(node)) {
+          const rest = parent.arguments.slice(parent.arguments.indexOf(node) + 1);
+          const stop = rest.findIndex((a) => !qaTs.isStringLiteralLike(a));
+          path = [path, ...(stop < 0 ? rest : rest.slice(0, stop)).map((a) => a.text)].join("/");
+        }
+        if (/(?:^|\/)corpus\/forest(?:\/|$)/.test(path)) problems.push("MindWave's corpus — use the process host's corpus (corpus-seed.ts)");
+        if (problems.length === 0) return;
+        if (DECLARATION_FILES.has(basename(file))) {
+          exceptionUsed.add(basename(file));
+          return;
+        }
+        // One report per line and problem: join(dir, "..", "corpus", "forest") matches from "..", and from "corpus".
+        for (const p of problems) {
+          if (!hits.some((h) => h.at === `${rel}:${line}` && h.problem === p)) hits.push({ at: `${rel}:${line}`, problem: p, text: node.text });
+        }
+      });
+      // The uitest modules this file imports are held too: a helper is code the test runs.
+      const visitImports = (node) => {
+        if ((qaTs.isImportDeclaration(node) || qaTs.isExportDeclaration(node)) && node.moduleSpecifier !== undefined && qaTs.isStringLiteral(node.moduleSpecifier)) {
+          const spec = node.moduleSpecifier.text;
+          if (spec.startsWith("./") && spec.endsWith(".ts")) queue.push(join(dirname(file), spec));
+        }
+        qaTs.forEachChild(node, visitImports);
+      };
+      visitImports(sf);
+    }
+    for (const hit of hits) errors.push(`uitest host literal (GCY5.2): ${hit.at}: ${JSON.stringify(hit.text.slice(0, 120))} — ${hit.problem}`);
+    for (const e of HOST_LITERAL_EXCEPTIONS) {
+      if (!exceptionUsed.has(e.text)) errors.push(`validate-qa.js: HOST_LITERAL_EXCEPTIONS "${e.text}" matches no uitest test code any more — remove the entry (${e.why}) (GCY5.2)`);
+    }
+    for (const [name, why] of DECLARATION_FILES) {
+      if (!exceptionUsed.has(name)) errors.push(`validate-qa.js: DECLARATION_FILES "${name}" holds no host literal any more — remove the entry (${why}) (GCY5.2)`);
+    }
+    if (seenFiles.size === 0) errors.push(`${uitestSrc}: no catalog test file found there — the uitest host literals were checked over nothing (GCY5.2)`);
   }
 }
 // GCY1.6 (GCY-D17): a host built by the HostKitCore UI factory carries the pin of one copy of shared

@@ -8,7 +8,8 @@
       "uiDir": "MindWaveCore/ui",
       "serverDir": "MindWaveCore/server",
       "dataRootName": "KKSoundCore",
-      "route": "/#/audio"
+      "route": "/#/audio",
+      "viewKeyPrefix": "mindwave-"
     },
     {
       "id": "gnauralcity",
@@ -17,7 +18,8 @@
       "uiDir": "Gnauralcity/ui",
       "serverDir": "Gnauralcity/server",
       "dataRootName": "Gnauralcity",
-      "route": "/#/audio"
+      "route": "/#/audio",
+      "viewKeyPrefix": "gnauralcity-"
     }
   ]
 }
