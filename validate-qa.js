@@ -186,7 +186,9 @@ if (testsDoc && runnerSteps) {
 // A host is a product assembled from HostKitCore and the modules — MindWave today, Gnauralcity from
 // GCY2.1. Which hosts exist is DATA, kept in one file at the workspace root (hosts.json) and read by
 // everyone who must treat each host alike: this validator and, since GCY5.1, the uitest sandbox
-// (uitest/src/hosts.ts); verify-steps.ts and bundle-worker.ps1 as the plan moves them onto it. The reason is GCY-D19: a change to a module or to
+// (uitest/src/hosts.ts), and since GCY5.3 the workspace bootstrap (win_x64-bootstrap.bat: install,
+// AppCore launcher) and SpectrumCore's bundle-worker.ps1 (the spectrum worker into every host);
+// verify-steps.ts as the plan moves it onto it. The reason is GCY-D19: a change to a module or to
 // HostKitCore is checked by building EVERY registered host, and a host that one reader knows about
 // and another does not is the same silent drop-out as a test file run by nothing (F-0065).
 // A broken registry is refused loudly, and the well-formed entries are still checked below — one bad

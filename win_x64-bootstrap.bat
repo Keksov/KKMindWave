@@ -16,10 +16,16 @@ set "FPC_STATUS=not run"
 set "MINDWAVE_RUNTIME_STATUS=not run"
 set "SIMPLEBLE_STATUS=not run"
 set "BODYMONITOR_NEUROSKY_STATUS=not run"
-set "MINDWAVECORE_DEPS_STATUS=not run"
-set "GNAURALCITY_DEPS_STATUS=not run"
+set "HOST_IDS="
+set "HOST_COUNT=0"
+set "HOST_FAILED="
+set "HOSTS_DEPS_STATUS="
 set "GNAURALCORE_DEPS_STATUS=not run"
 set "HOSTKITCORE_DEPS_STATUS=not run"
+set "UITEST_DEPS_STATUS=not run"
+set "APPCORE_STATUS="
+set "WORKER_STATUS=not run"
+set "BOOTSTRAP_WARNINGS="
 set "BODYMONITOR_BUILD_STATUS=not run"
 set "GNAURAL_BUILD_STATUS=not run"
 
@@ -83,25 +89,25 @@ set "MINDWAVE_RUNTIME_STATUS=success"
 call :run_bodymonitor_neurosky
 
 rem GCY2.1 (plan gnauralcity, GCY-D37): every host is installed by HostKitCore's init-host.bat (bun.exe
-rem in its server folder, bun install in server and ui). MindWave first: Gnauralcity then copies its
-rem bun.exe, so both hosts run one Bun version.
-echo [bootstrap] Initializing MindWaveCore dependencies...
-call ".\HostKitCore\scripts\init-host.bat" ".\MindWaveCore\server"
+rem in its server folder, bun install in server and ui).
+rem GCY5.3 (GCY-D32, GCY-D37): the hosts are read from the registry hosts.json, not listed in this
+rem file -- a host added there is installed, gets its AppCore launcher and its spectrum worker here with
+rem no edit of the bootstrap. Registry order is install order: MindWave is first, so its bun.exe is the
+rem one the next hosts copy (init-host.bat takes a neighbour's) and the one the component installs below
+rem use -- one Bun version per workspace.
+rem (drop an inherited pwsh7 PSModulePath: it breaks module autoload in the powershell 5.1 calls below)
+set "PSModulePath="
+call :read_hosts
 if errorlevel 1 (
-	set "MINDWAVECORE_DEPS_STATUS=failed"
+	set "HOSTS_DEPS_STATUS= failed (hosts.json unreadable)"
+	set "EXIT_CODE=13"
+	goto :done
+)
+for /l %%N in (1,1,%HOST_COUNT%) do call :init_one_host %%N
+if defined HOST_FAILED (
 	set "EXIT_CODE=6"
 	goto :done
 )
-set "MINDWAVECORE_DEPS_STATUS=success"
-
-echo [bootstrap] Initializing Gnauralcity dependencies...
-call ".\HostKitCore\scripts\init-host.bat" ".\Gnauralcity\server"
-if errorlevel 1 (
-	set "GNAURALCITY_DEPS_STATUS=failed"
-	set "EXIT_CODE=10"
-	goto :done
-)
-set "GNAURALCITY_DEPS_STATUS=success"
 
 rem GCY3.2 (plan gnauralcity, GCY-D28): a component has its own dependencies -- GnauralCore\server
 rem (fast-xml-parser, Bun's types) and GnauralCore\ui (vue and pinia for its tests, its peers), each
@@ -135,6 +141,34 @@ if errorlevel 1 (
 	goto :done
 )
 set "HOSTKITCORE_DEPS_STATUS=success"
+
+rem GCY5.3 (GCY-D37): the UI test harness MindWaveCore\uitest (Playwright, run under node) has its own
+rem package.json and bun.lock -- same Bun, same routine. Its BROWSER is not installed here: Playwright
+rem keeps it outside the workspace (%LOCALAPPDATA%\ms-playwright), so it is a separate, explicit step
+rem printed in the summary. The playwright package of the lock has no install script, and the variable
+rem keeps any future one from downloading a browser behind the bootstrap's back.
+echo [bootstrap] Installing uitest dependencies...
+set "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1"
+call :install_component_deps ".\MindWaveCore\uitest"
+set "UITEST_INSTALL_ERROR=%ERRORLEVEL%"
+set "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD="
+if not "%UITEST_INSTALL_ERROR%"=="0" (
+	set "UITEST_DEPS_STATUS=failed"
+	set "EXIT_CODE=14"
+	goto :done
+)
+set "UITEST_DEPS_STATUS=success"
+
+rem GCY5.3 (GCY-D37): the AppCore launcher (AppMain.exe + libwebview.dll) of every host, from the
+rem sibling Games\AppCore build. Only the files a host does not have yet (-MissingOnly): a re-run must
+rem not replace a launcher put there by hand. AppCore is not a repo of this workspace, so a missing
+rem build is a warning with a follow-up command, not a failure.
+for /l %%N in (1,1,%HOST_COUNT%) do call :sync_appcore_one_host %%N
+
+rem GCY5.3 (GCY-D36): the spectrum worker into every host (bundle-worker.ps1 reads hosts.json itself),
+rem when it has been built. The bootstrap does not build it (FFTW, the AVTX bridge and MSYS2 are not
+rem set up here); SpectrumCore\scripts\build_fftw_worker_probe_x64.bat bundles into every host by itself.
+call :bundle_worker
 
 if "%SKIP_BUILD%"=="1" (
 	set "BODYMONITOR_BUILD_STATUS=skipped"
@@ -273,6 +307,93 @@ if errorlevel 1 (
 set "BODYMONITOR_NEUROSKY_STATUS=success"
 exit /b 0
 
+rem GCY5.3: the hosts of the registry hosts.json (GCY-D32), in its order, as HOST_ID_n / HOST_DIR_n
+rem (n = 1..HOST_COUNT; HOST_DIR_n is the serverDir with backslashes). PowerShell reads the JSON and
+rem prints one "HOST?id?serverDir" line per host or one "ERROR?message" line ("?" cannot occur in a
+rem Windows path); anything unreadable fails the bootstrap. The JSON parser's own message goes to the
+rem console through stderr -- the ERROR line carries a fixed text, which the batch parser cannot trip on.
+:read_hosts
+set "HOST_COUNT=0"
+set "HOST_IDS="
+set "HOSTS_ERROR="
+if exist "hosts.json" goto :read_hosts_parse
+echo [bootstrap] Error: the host registry hosts.json was not found in the repository root.
+exit /b 1
+:read_hosts_parse
+echo [bootstrap] Reading the host registry hosts.json...
+for /f "usebackq tokens=1,2,* delims=?" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $r = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText('hosts.json')) } catch { [Console]::Error.WriteLine($_.Exception.Message); 'ERROR?hosts.json is not valid JSON'; exit 1 }; foreach ($h in @($r.hosts)) { if ((-not ($h.id -is [string])) -or (-not ($h.serverDir -is [string])) -or ($h.id -eq '') -or ($h.serverDir -eq '')) { 'ERROR?a host entry has no id or serverDir string' } else { 'HOST?' + $h.id + '?' + $h.serverDir.Replace('/', '\') } }"`) do call :add_host "%%A" "%%B" "%%C"
+if not defined HOSTS_ERROR goto :read_hosts_count
+echo [bootstrap] Error: %HOSTS_ERROR%
+exit /b 1
+:read_hosts_count
+if not "%HOST_COUNT%"=="0" goto :read_hosts_done
+echo [bootstrap] Error: hosts.json lists no host.
+exit /b 1
+:read_hosts_done
+echo [bootstrap] Hosts:%HOST_IDS%
+exit /b 0
+
+:add_host
+if /I not "%~1"=="HOST" goto :add_host_error
+set /a HOST_COUNT+=1
+set "HOST_ID_%HOST_COUNT%=%~2"
+set "HOST_DIR_%HOST_COUNT%=%~3"
+set "HOST_IDS=%HOST_IDS% %~2"
+exit /b 0
+:add_host_error
+if not defined HOSTS_ERROR set "HOSTS_ERROR=%~2"
+exit /b 0
+
+rem Host n of the registry: HostKitCore\scripts\init-host.bat (bun.exe, bun install in server and ui).
+rem The first failure stops the others (HOST_FAILED) and the bootstrap.
+:init_one_host
+if defined HOST_FAILED exit /b 0
+call set "CUR_HOST_ID=%%HOST_ID_%~1%%"
+call set "CUR_HOST_DIR=%%HOST_DIR_%~1%%"
+echo [bootstrap] Initializing host %CUR_HOST_ID% dependencies (%CUR_HOST_DIR%)...
+call ".\HostKitCore\scripts\init-host.bat" ".\%CUR_HOST_DIR%"
+if errorlevel 1 (
+	set "HOST_FAILED=%CUR_HOST_ID%"
+	set "HOSTS_DEPS_STATUS=%HOSTS_DEPS_STATUS% %CUR_HOST_ID%:failed"
+	exit /b 0
+)
+set "HOSTS_DEPS_STATUS=%HOSTS_DEPS_STATUS% %CUR_HOST_ID%:success"
+exit /b 0
+
+rem Host n of the registry: its AppCore launcher, missing files only (see the call site).
+:sync_appcore_one_host
+call set "CUR_HOST_ID=%%HOST_ID_%~1%%"
+call set "CUR_HOST_DIR=%%HOST_DIR_%~1%%"
+echo [bootstrap] AppCore launcher of host %CUR_HOST_ID%...
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\HostKitCore\scripts\sync-appcore-launcher.ps1" -ServerDir ".\%CUR_HOST_DIR%" -MissingOnly
+if errorlevel 1 (
+	set "APPCORE_STATUS=%APPCORE_STATUS% %CUR_HOST_ID%:warning"
+	set "BOOTSTRAP_WARNINGS=%BOOTSTRAP_WARNINGS% AppCore-launcher"
+	echo [bootstrap] Warning: the AppCore launcher of host %CUR_HOST_ID% was not synced. Manual follow-up from the repo root:
+	echo [bootstrap]   powershell -NoProfile -ExecutionPolicy Bypass -File ".\HostKitCore\scripts\sync-appcore-launcher.ps1" -ServerDir ".\%CUR_HOST_DIR%" -AppCoreBin "<AppCore build\win_x64\bin>"
+	exit /b 0
+)
+set "APPCORE_STATUS=%APPCORE_STATUS% %CUR_HOST_ID%:success"
+exit /b 0
+
+:bundle_worker
+if exist ".\SpectrumCore\build\win64\SpectrumCoreFftwWorkerProbe.exe" goto :bundle_worker_run
+set "WORKER_STATUS=not built - build SpectrumCore\scripts\build_fftw_worker_probe_x64.bat, it bundles into every host"
+echo [bootstrap] Spectrum worker: SpectrumCore\build\win64 has no worker yet - nothing to bundle.
+exit /b 0
+:bundle_worker_run
+echo [bootstrap] Bundling the spectrum worker into every host...
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\SpectrumCore\scripts\bundle-worker.ps1"
+if errorlevel 1 (
+	set "WORKER_STATUS=warning"
+	set "BOOTSTRAP_WARNINGS=%BOOTSTRAP_WARNINGS% spectrum-worker"
+	echo [bootstrap] Warning: the spectrum worker was not bundled into every host - a running host server may hold its copy. Stop it, then from the repo root:
+	echo [bootstrap]   powershell -NoProfile -ExecutionPolicy Bypass -File ".\SpectrumCore\scripts\bundle-worker.ps1"
+	exit /b 0
+)
+set "WORKER_STATUS=bundled into every host"
+exit /b 0
+
 rem bun install in a folder that is not a host's (GnauralCore\server and \ui -- GCY-D28; HostKitCore\ui),
 rem with the workspace's Bun -- MindWave's bun.exe, which
 rem HostKitCore\scripts\init-host.bat has just ensured (one Bun version per workspace).
@@ -306,12 +427,21 @@ echo [bootstrap] FPC: %FPC_STATUS% [%FPC_MODE_USED%]
 echo [bootstrap] SimpleBLE: %SIMPLEBLE_STATUS%
 echo [bootstrap] MindWave runtime: %MINDWAVE_RUNTIME_STATUS%
 echo [bootstrap] BodyMonitor NeuroSky source: %BODYMONITOR_NEUROSKY_STATUS%
-echo [bootstrap] MindWaveCore deps: %MINDWAVECORE_DEPS_STATUS%
-echo [bootstrap] Gnauralcity deps: %GNAURALCITY_DEPS_STATUS%
+if not defined HOSTS_DEPS_STATUS set "HOSTS_DEPS_STATUS= not run"
+if not defined APPCORE_STATUS set "APPCORE_STATUS= not run"
+echo [bootstrap] Hosts (hosts.json):%HOST_IDS%
+echo [bootstrap] Host deps:%HOSTS_DEPS_STATUS%
 echo [bootstrap] GnauralCore deps: %GNAURALCORE_DEPS_STATUS%
 echo [bootstrap] HostKitCore deps: %HOSTKITCORE_DEPS_STATUS%
+echo [bootstrap] uitest deps: %UITEST_DEPS_STATUS%
+echo [bootstrap] AppCore launcher:%APPCORE_STATUS%
+echo [bootstrap] Spectrum worker: %WORKER_STATUS%
 echo [bootstrap] BodyMonitor build: %BODYMONITOR_BUILD_STATUS%
 echo [bootstrap] Gnaural build: %GNAURAL_BUILD_STATUS%
+if "%UITEST_DEPS_STATUS%"=="success" (
+	echo [bootstrap] uitest browser: not installed by the bootstrap ^(Playwright keeps it in %%LOCALAPPDATA%%\ms-playwright, outside the workspace^). To run the UI tests, once:
+	echo [bootstrap]   cd MindWaveCore\uitest ^&^& ..\server\bun.exe x playwright install chromium
+)
 
 if not "%EXIT_CODE%"=="0" (
 	echo [bootstrap] Result: bootstrap failed.
@@ -319,11 +449,12 @@ if not "%EXIT_CODE%"=="0" (
 	exit /b 0
 )
 
-if /I "%BODYMONITOR_NEUROSKY_STATUS%"=="warning" (
+if /I "%BODYMONITOR_NEUROSKY_STATUS%"=="warning" set "BOOTSTRAP_WARNINGS=%BOOTSTRAP_WARNINGS% BodyMonitor-NeuroSky"
+if defined BOOTSTRAP_WARNINGS (
 	if "%SKIP_BUILD%"=="1" (
-		echo [bootstrap] Result: bootstrap completed with warnings. Product builds were skipped, and BodyMonitor NeuroSky source/import-lib setup still needs manual follow-up.
+		echo [bootstrap] Result: bootstrap completed with warnings. Product builds were skipped by request. Still needs manual follow-up ^(see the Warning lines above^):%BOOTSTRAP_WARNINGS%
 	) else (
-		echo [bootstrap] Result: workspace is ready, but BodyMonitor NeuroSky source/import-lib setup still needs manual follow-up.
+		echo [bootstrap] Result: workspace is ready, but still needs manual follow-up ^(see the Warning lines above^):%BOOTSTRAP_WARNINGS%
 	)
 	exit /b 0
 )
