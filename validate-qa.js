@@ -9,7 +9,7 @@
 //   2. every cross-reference (finding -> invariant/test/plan, test -> invariant, run -> test) must
 //      resolve — a dangling id is a knowledge base lying to the next session.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const dir = process.argv[2];
@@ -337,6 +337,169 @@ if (hosts !== null) {
     const tsconfigText = existsSync(join(h.uiAbs, "tsconfig.json")) ? readFileSync(join(h.uiAbs, "tsconfig.json"), "utf8") : "";
     if (!new RegExp(`"extends"\\s*:\\s*"\\./${factory.HOST_TSCONFIG_FILE.replaceAll(".", "\\.")}"`).test(tsconfigText)) {
       errors.push(`host "${h.id}": ${h.uiDir}/tsconfig.json does not extend ./${factory.HOST_TSCONFIG_FILE} — the generated pin reaches no program (GCY-D17)`);
+    }
+  }
+}
+
+// --- a host's SERVER takes the module packages by name, and the name reaches the module (GCY-D14) -------
+// GCY4.1. A host's server imports GnauralCore BY NAME (`@gnauralcore/server`, `@gnauralcore/ui/protocol`,
+// `@gnauralcore/server/testing` in its tests), through the `paths` of the tsconfig.json nearest to the
+// importing file: Bun resolves the name from there at runtime, tsc from the program's tsconfig, the dev
+// watcher (HostKitCore/server/import-graph.ts) by the same rule as Bun. Two ways this breaks without a
+// single red anywhere else, both checked here for every host of hosts.json:
+//   (a) the dev watcher loses the component. Before GCY4.1 the watcher's graph followed only relative
+//       imports: a host on the name would have stopped restarting on a component edit — Gnauralcity's
+//       graph shrinks from 64 code files to 10 with all 53 of GnauralCore's gone (MindWave's: 81 to 28,
+//       measured at GCY4.1), the server still starting, every suite green. So when a
+//       host's server names `@gnauralcore/server`, the graph of <serverDir>/server.ts — computed by the
+//       watcher's own code — must reach GnauralCore/server/server-module.ts;
+//   (b) a name goes past the contract. Every `@scope/pkg[/sub]` naming a module package of the workspace
+//       (a package.json one level inside a repo, with `exports`) or any `@gnauralcore/…`, met in the host's
+//       server code — `import type` included: a type is the same coupling — must be an entry the package
+//       DECLARES in its `exports`, and must resolve from the importing file, by the watcher's (= Bun's)
+//       paths rule, to exactly the declared file. A deep name (`@gnauralcore/server/noname-template`) is
+//       refused whether or not a `*` key in paths would make it resolve, and so is a name that paths send
+//       elsewhere. Every `paths` key of such a package in the server's own tsconfig.json is held to the
+//       same rule, used or not, and may not be a wildcard.
+// Not here (GCY4.2, the contract lock): deep RELATIVE imports, module cycles, copies of component files.
+// Listed exceptions until then, all on relative paths by decision of GCY4.1: uitest (runs under node,
+// which resolves no paths) and this validator (reads GnauralCore/server/gnaural-audio-locks.ts).
+// Counted for the OK line, so that a pass is seen to have checked something (null — not checked).
+let hostModuleNames = null;
+let hostGraphsReachingComponent = null;
+if (hosts !== null) {
+  const graphModulePath = join(workspaceDir, "HostKitCore", "server", "import-graph.ts");
+  let graphLib = null;
+  try {
+    graphLib = await import(pathToFileURL(graphModulePath).href);
+  } catch (e) {
+    errors.push(`${graphModulePath}: cannot be imported — host servers' module names cannot be checked (${e.message}) (GCY-D14)`);
+  }
+  if (graphLib !== null) {
+    const rel = (p) => relative(workspaceDir, p).replaceAll("\\", "/");
+    // The workspace's module packages, by name: a package.json one level inside a repo with `exports`.
+    const modulePackages = new Map();
+    for (const repo of readdirSync(workspaceDir, { withFileTypes: true })) {
+      const repoDir = join(workspaceDir, repo.name);
+      if (!(repo.isDirectory() || repo.isSymbolicLink()) || !existsSync(join(repoDir, ".git"))) continue;
+      for (const sub of readdirSync(repoDir, { withFileTypes: true })) {
+        const pkgPath = join(repoDir, sub.name, "package.json");
+        if (!sub.isDirectory() || sub.name === "node_modules" || sub.name.startsWith(".") || !existsSync(pkgPath)) continue;
+        let pkg;
+        try {
+          pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+        } catch (e) {
+          errors.push(`${rel(pkgPath)}: not valid JSON — its entries cannot be checked (${e.message}) (GCY-D14)`);
+          continue;
+        }
+        if (typeof pkg?.name === "string" && pkg.exports !== undefined) modulePackages.set(pkg.name, { dir: join(repoDir, sub.name), pkgPath, exports: pkg.exports });
+      }
+    }
+    const packageOf = (aSpec) => aSpec.split("/").slice(0, aSpec.startsWith("@") ? 2 : 1).join("/");
+    const isModuleName = (aSpec) => aSpec.startsWith("@gnauralcore/") || modulePackages.has(packageOf(aSpec));
+    // What `aSpec` must resolve to — the file its package declares; or why there is none.
+    const declaredFile = (aSpec) => {
+      const name = packageOf(aSpec);
+      const pkg = modulePackages.get(name);
+      if (pkg === undefined) return { problem: `no package of the workspace is named "${name}" (a module package is a package.json with \`exports\`, one level inside a repo)` };
+      const subpath = aSpec === name ? "." : `.${aSpec.slice(name.length)}`;
+      const entries = typeof pkg.exports === "object" && pkg.exports !== null ? pkg.exports : {};
+      const target = Object.hasOwn(entries, subpath) ? entries[subpath] : undefined;
+      if (typeof target !== "string") {
+        const declared = Object.keys(entries).filter((k) => typeof entries[k] === "string").map((k) => `"${k}"`).join(", ");
+        return { problem: `"${subpath}" is not an entry ${name} declares (its \`exports\` in ${rel(pkg.pkgPath)}: ${declared || "none"}) — a host takes a module only through its declared entries` };
+      }
+      return { file: resolve(pkg.dir, target) };
+    };
+    const canResolve = typeof graphLib.resolvePathsImport === "function" && typeof graphLib.nearestTsconfig === "function";
+    if (!canResolve) {
+      errors.push(`${rel(graphModulePath)}: exports no resolvePathsImport/nearestTsconfig — the dev watcher cannot follow module names (GCY4.1), and they cannot be checked here (GCY-D14)`);
+    }
+    /** The problem with `aSpec` named from `aFromDir`, or null when it resolves to its declared file. */
+    const nameProblem = (aSpec, aFromDir) => {
+      const declared = declaredFile(aSpec);
+      if (declared.problem !== undefined) return declared.problem;
+      if (!canResolve) return null; // reported once above
+      const resolved = graphLib.resolvePathsImport(aSpec, aFromDir).file;
+      if (resolved === null) {
+        const tsconfig = graphLib.nearestTsconfig(aFromDir);
+        return `it does not resolve there: no key of the \`paths\` of the nearest tsconfig.json (${tsconfig === null ? "none" : rel(tsconfig)}) leads to a file — Bun would refuse this import at runtime`;
+      }
+      if (graphLib.pathKey(resolved) !== graphLib.pathKey(declared.file)) {
+        return `\`paths\` send it to ${rel(resolved)}, but the package declares ${rel(declared.file)}`;
+      }
+      return null;
+    };
+    // Every module specifier in the text — `import`, `import type`, `export … from`, `import()`, `typeof
+    // import()`, `require()`; a type-only import is invisible to the watcher's scan, not to the contract.
+    const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["']([^"'\s]+)["']/g;
+    const componentServerModule = join(workspaceDir, "GnauralCore", "server", "server-module.ts");
+    hostModuleNames = 0;
+    hostGraphsReachingComponent = 0;
+    for (const h of hosts) {
+      const serverRel = h.serverDir.slice(h.repo.length + 1);
+      const ls = Bun.spawnSync(["git", "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard", "--", serverRel], {
+        cwd: join(workspaceDir, h.repo),
+      });
+      if (!ls.success) {
+        errors.push(`host "${h.id}": git ls-files failed in ${h.repo} — its server's module names cannot be checked (GCY-D14)`);
+        continue;
+      }
+      const files = ls.stdout
+        .toString()
+        .split("\n")
+        .filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !f.split("/").includes("node_modules"))
+        .map((f) => join(workspaceDir, h.repo, f));
+      let namesComponentServer = false;
+      for (const file of files) {
+        const text = readFileSync(file, "utf8");
+        for (const m of text.matchAll(SPECIFIER)) {
+          const spec = m[1];
+          if (!isModuleName(spec)) continue;
+          if (packageOf(spec) === "@gnauralcore/server") namesComponentServer = true;
+          hostModuleNames += 1;
+          const problem = nameProblem(spec, dirname(file));
+          if (problem !== null) {
+            const line = text.slice(0, m.index).split("\n").length;
+            errors.push(`host "${h.id}": ${rel(file)}:${line} imports "${spec}" — ${problem} (GCY-D14)`);
+          }
+        }
+      }
+      if (canResolve) {
+        const tsconfig = graphLib.nearestTsconfig(h.serverAbs);
+        let paths = null;
+        if (tsconfig !== null && norm(dirname(tsconfig)) === norm(h.serverAbs)) {
+          try {
+            paths = Bun.JSONC.parse(readFileSync(tsconfig, "utf8"))?.compilerOptions?.paths ?? null;
+          } catch (e) {
+            errors.push(`host "${h.id}": ${rel(tsconfig)} does not parse — its module names cannot be checked (${e.message}) (GCY-D14)`);
+          }
+        }
+        for (const key of Object.keys(paths ?? {})) {
+          if (!isModuleName(key)) continue;
+          const problem = key.includes("*")
+            ? `a wildcard key opens every file of the package by name; name each declared entry exactly`
+            : nameProblem(key, h.serverAbs);
+          if (problem !== null) errors.push(`host "${h.id}": ${rel(tsconfig)} \`paths\` key "${key}" — ${problem} (GCY-D14)`);
+        }
+      }
+      if (namesComponentServer) {
+        const entry = join(h.serverAbs, "server.ts");
+        if (!existsSync(entry)) {
+          errors.push(`host "${h.id}": ${h.serverDir}/server.ts not found — the dev watcher's entry; its graph cannot be checked (GCY-D14)`);
+        } else {
+          const graph = graphLib.scanImportGraph(entry).map((f) => norm(f));
+          if (graph.includes(norm(componentServerModule))) {
+            hostGraphsReachingComponent += 1;
+          } else {
+            errors.push(
+              `host "${h.id}": the dev watcher's import graph of ${h.serverDir}/server.ts (${graph.length} file(s)) does not reach ` +
+                `${rel(componentServerModule)} although the server names @gnauralcore/server — an edit of the component would not ` +
+                `restart the server (HostKitCore/server/import-graph.ts must follow module names through tsconfig \`paths\`) (GCY-D14)`,
+            );
+          }
+        }
+      }
     }
   }
 }
@@ -975,6 +1138,8 @@ console.log(
     `${scannedTestFiles ?? "?"} test files all reachable by a verify step, ` +
     `${typedTestFiles ?? "?"} UI test files and ${typedServerFiles ?? "?"} server .ts files type-checked by typecheck and the night; ` +
     `${hosts?.length ?? "?"} host(s) of hosts.json built and type-checked by the night; ` +
+    `${hostModuleNames ?? "?"} module name(s) in host servers resolve to declared entries, ` +
+    `the dev-watch graph reaches GnauralCore's server module in ${hostGraphsReachingComponent ?? "?"} host(s); ` +
     `all refs resolve; ` +
     `${openLocks} finding(s) awaiting a fix.`,
 );
