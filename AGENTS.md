@@ -374,7 +374,9 @@ uitest), а в дев-режиме след горит безусловно:
 
 **All tooltips in the project go through ONE shared component** — `@tooltip/AppTooltip.vue`
 (`HostKitCore/ui/tooltip/` since GCY1.3), handed to every repo by the `@tooltip` Vite alias +
-`tsconfig` path (both set in `MindWaveCore/ui`: `quasar.config.ts`, `tsconfig.json`), exactly like
+`tsconfig` path (both derived by the HostKitCore host UI factory from `SHELL_ALIASES` in
+`HostKitCore/ui/factory/host-ui.ts` — each host's vite aliases and its generated
+`tsconfig.hostkit.json`; since GCY1.6), exactly like
 `@panel/PanelWindow.vue` (PW-D8; `HostKitCore/ui/panel/`). Import it from any repo:
 
 ```ts

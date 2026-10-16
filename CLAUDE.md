@@ -38,15 +38,32 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   called synchronously as the first line of the branch, before `beginStart`/`stop`; calls of the API
   itself are not commands; a listener's throw is not swallowed) and `startBackgroundTasks`. The
   temporary `bridge` of GCY3.6 is gone (GCY3.7): the host needs only `api`. The render pipeline is
-  `server/audio-render.ts`, the schedule dump `server/schedule-dump.ts`. MindWave imports only the entry
-  point — no deep paths in `server.ts`.
+  `server/audio-render.ts`, the schedule dump `server/schedule-dump.ts`. Since GCY4.1 (GCY-D14) hosts
+  and other modules reach the component **by package name, only through its declared entries** (the
+  `exports` of each package.json; inside GnauralCore its own files stay relative): `@gnauralcore/ui` —
+  `.` (`gnauralModule`, `createGnauralPlugin`), `/module`, `/plugin` (also the `MenuNode` type; the
+  plugin itself sets `app.config.performance = PERF_LOG_ENABLED`), `/widgets` (GCY-D20: `useAudioStore`,
+  `useAudioTransport` and the loaders `loadGnauralScheduleView`/`loadGnauralTransportControls` for
+  `defineAsyncComponent` — BodyMonitor's `MonitoringPage.vue`, MindWave's `ArchiveReplayView.vue`),
+  `/protocol` (the protocol's one name, browser and server alike), `/i18n`; `@gnauralcore/server` — `.`
+  (`server/index.ts`, an explicit list, no `export *`: the module, its API and host types, the settings
+  store, `checkNewProjectDefaults`) and `/testing` (`server/testing.ts` — host TESTS only, production
+  code never imports it); the repo root is `@gnauralcore/core` (scripts only). A new need is a new
+  entry, never a deep path. Host UIs get the names from the factory (`modulePackages`, below), host
+  servers from the `paths` of their `server/tsconfig.json` (Bun reads them at runtime; MindWave's:
+  `@gnauralcore/server`, `/testing`, `@gnauralcore/ui/protocol`); `validate-qa.js` checks that every
+  such name in a host's server code is a declared entry resolving to the declared file. The listed
+  exception is `MindWaveCore/uitest` — it runs under node, which resolves no `paths`, so its few imports
+  and reads of GnauralCore files stay relative (the list: `relocation-map.md`, GCY4.1; the contract lock
+  that holds it is GCY4.2).
 - `SharedPasCore` — shared Pascal units and the TS that is genuinely shared (`ts/json-line.ts`,
   `ts/sensor-events.ts`, `ts/log-chart.ts`; imported by relative path). Since GCY3.1 (GCY-D23) the
   browser↔server protocol lives with its owners — `GnauralCore/ui/protocol/` (audio, schedule, editor,
   projects, undo log, file browser, spectrogram), `BodyMonitorCore/ui/protocol.ts`, the shell's echo in
   `HostKitCore/server/ui-echo.ts`; a host assembles `BrowserMessage`/`ServerEvent` and `isBrowserMessage`
   from the parts (MindWave: `MindWaveCore/server/protocol.ts`, with replay and the session archive).
-  There is no `@protocol` alias any more. Since GCY3.7 the EEG-mode audio commands
+  There is no `@protocol` alias any more; since GCY4.1 hosts and other modules name GnauralCore's part
+  `@gnauralcore/ui/protocol`. Since GCY3.7 the EEG-mode audio commands
   (`audio_alpha_relaxation_*`, `audio_sleep_drowse_*` — sent by BodyMonitorCore's game panels, served by
   the MindWave host) are declared in `BodyMonitorCore/ui/protocol.ts` (`BodyMonitorAudioModeBrowserMessage`,
   `isValidBodyMonitorAudioModeMessage`; same wire strings), not in GnauralCore's; the dead
@@ -75,7 +92,13 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   and the GENERATED `MindWaveCore/ui/tsconfig.hostkit.json` (`paths`; extends
   `ui/factory/tsconfig.base.json`), which `ui/tsconfig.json` extends — change `hostUi`, then run
   `bun ../../HostKitCore/ui/factory/write-host-tsconfig.ts .` in `MindWaveCore/ui`; `validate-qa.js`
-  reddens while it is stale (for every host of `hosts.json`). Since GCY1.7 the server skeleton
+  reddens while it is stale (for every host of `hosts.json`). Since GCY4.1 `hostUi.modulePackages`
+  lists the host's module package folders (both hosts: `GnauralCore/ui`; BodyMonitorCore is still
+  imported by relative path): `ui/factory/module-packages.ts` reads each `name` + `exports` and derives
+  one anchored vite alias and one exact `paths` key per declared entry — no prefix, no `*`, so a deep
+  path by name resolves in neither. A module that adds or renames an entry needs every host's
+  `tsconfig.hostkit.json` regenerated (the same command, in each host's `ui/`); `validate-qa.js`
+  reddens until it is. Since GCY1.7 the server skeleton
   (`server/`, GCY-D29): `startHostServer` (`server/start.ts` — `Bun.serve` on 127.0.0.1, static files,
   `/ws/ui` upgrade + topic `"ui"`, the `bun-actions` admin endpoints with the host's own actions —
   MindWave's `restart-exe` — and the shutdown chain SIGINT/SIGTERM/beforeExit → each module's `dispose`
@@ -105,9 +128,11 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   branches. `bun run dev` runs the server under the dev watcher
   (`server/dev-watch.ts`, GCY-D30) instead of `bun --watch`, which on Windows never saw the other repos:
   it restarts the server — killing its tree by PID, engine included — on an edit of any file in the
-  entry's import graph (`server/import-graph.ts`), in any repo; under it `HK_DEV_WATCHER=1` and
-  `restart-bun` is blocked. HostKitCore's server code is type-checked in `MindWaveCore/server`'s program
-  and tested by `bun test` in HostKitCore. Since GCY2.1 what every host's app has the same: the root
+  entry's import graph (`server/import-graph.ts`), in any repo — since GCY4.1 the graph also follows a
+  bare module name through the `paths` of the tsconfig nearest to the importing file, by Bun's rule
+  (re-read on every scan; that tsconfig is a leaf of the graph, a hit in `node_modules` is dropped);
+  under it `HK_DEV_WATCHER=1` and `restart-bun` is blocked. HostKitCore's server code is type-checked
+  in `MindWaveCore/server`'s program and tested by `bun test` in HostKitCore. Since GCY2.1 what every host's app has the same: the root
   component and the pinia store (`ui/app/HostApp.vue`, `ui/app/host-store.ts` — the factory hands them
   to quasar as `sourceFiles`, a host writes no `src/App.vue` or `src/stores/index.ts`), the router
   (`hostRouter`, `moduleRouteRecords` — `ui/app/host-router.ts`) and vue-i18n (`installHostI18n` —
@@ -118,14 +143,17 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   server dir>` (MindWave's `server/sync-appcore-launcher.ps1` wraps it); samples of a host's
   `templates/app.cfg` and `templates/AppCore.ini`. The other parts arrive by their own move steps.
 - `Gnauralcity` — the second host (since GCY2.1, plan `gnauralcity`, GCY-D13): the minimal product on
-  GnauralCore, configuration over HostKitCore. `ui/` — the factory with one module (`GnauralCore/ui`),
-  one boot file `src/boot/host.ts` (key prefix `gnauralcity-`, messages, the module's plugin), routes
+  GnauralCore, configuration over HostKitCore. `ui/` — the factory with one module (`GnauralCore/ui`, in
+  `modulePackages`), one boot file `src/boot/host.ts` (key prefix `gnauralcity-`, messages, the module's plugin), routes
   `src/router/index.ts` (the bare `ShellLayout`, `#/` → `#/audio`); `server/` — the skeleton on port 3310
   (quasar dev 9010) with ONE module since GCY3.8: GnauralCore's `createGnauralServerModule` (user-data
   root `Gnauralcity` — `%LOCALAPPDATA%\Gnauralcity`, GCY-D27; diagnostics in its own `server/var`; no
   `settings` passed — the module keeps its store in `<runtime>/var/gnaural-settings.json`, GCY-D24). No
-  ws module without a claim, so an unclaimed ws message is dropped. Its environment has the neutral
-  GCY-D38 names from the start, no `MW_*`: `HK_RUNTIME_DIR` (runtime folder, default `server/`),
+  ws module without a claim, so an unclaimed ws message is dropped. Since GCY4.1 it imports the module
+  as `@gnauralcore/server` through the `paths` of its own `server/tsconfig.json` (that key only): Bun
+  resolves a name by the tsconfig nearest to the importing file, so without it the server does not
+  start; tsc checks the folder in MindWave's server program, whose tsconfig carries the same key. Its
+  environment has the neutral GCY-D38 names from the start, no `MW_*`: `HK_RUNTIME_DIR` (runtime folder, default `server/`),
   `HK_WRITE_FENCE` (sandbox write fence), `HK_DEV=1` (set by `bun run dev`). `app.cfg`,
   `AppCore.ini`/`AppCore.ico`. What does not work in it yet is listed in the evidence of step GCY2.1 and
   updated by later steps (the list only shrinks, GCY-D15).
