@@ -8,9 +8,11 @@
 //      an invariant) — otherwise a fixed bug has nothing stopping it from coming back;
 //   2. every cross-reference (finding -> invariant/test/plan, test -> invariant, run -> test) must
 //      resolve — a dangling id is a knowledge base lying to the next session.
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { builtinModules } from "node:module";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const dir = process.argv[2];
 if (!dir) {
@@ -361,9 +363,8 @@ if (hosts !== null) {
 //       refused whether or not a `*` key in paths would make it resolve, and so is a name that paths send
 //       elsewhere. Every `paths` key of such a package in the server's own tsconfig.json is held to the
 //       same rule, used or not, and may not be a wildcard.
-// Not here (GCY4.2, the contract lock): deep RELATIVE imports, module cycles, copies of component files.
-// Listed exceptions until then, all on relative paths by decision of GCY4.1: uitest (runs under node,
-// which resolves no paths) and this validator (reads GnauralCore/server/gnaural-audio-locks.ts).
+// Not here: deep RELATIVE imports, module cycles, copies of component files, `testing` outside tests — the
+// contract lock below (GCY4.2), which also keeps the list of exceptions (uitest, this validator).
 // Counted for the OK line, so that a pass is seen to have checked something (null — not checked).
 let hostModuleNames = null;
 let hostGraphsReachingComponent = null;
@@ -1060,6 +1061,510 @@ if (runnerSteps && scannedTestFiles) {
   }
 }
 
+// --- the component's contract: imports across repos, module cycles, copies in hosts (GCY4.2) ----------
+// GCY-D14: hosts and other modules take GnauralCore only through the entries it declares, by package name.
+// GCY-D1: hosts → modules → HostKitCore; a module may use another module's public API, without cycles
+// (BodyMonitorCore → GnauralCore, never back); modules import no host. GCY4.1 moved every import onto the
+// names and checked the host SERVERS' names above — nothing held the rest: a relative path back into the
+// component's internals, a module importing a host, a cycle between modules, a component file copied into
+// a host would each have built, type-checked and passed every suite. So, over every code file (.ts .tsx .js
+// .mjs .cjs, the <script> of .vue; tracked or not yet added, node_modules and build output aside) of every
+// repo of the workspace, parsed by the TypeScript pinned in MindWaveCore/ui — `import`, `import type`,
+// `export … from`, `import()`, `typeof import()`, `require()`, `new URL(…, import.meta.url)`:
+//   (a) into a CONTRACT repo from outside it — by package name and only an entry its package.json declares
+//       in `exports`; a relative or absolute path, or an alias, landing in it is refused. A string naming a
+//       path inside it (a file read, a folder for join()) counts too, unless it names the repo itself or one
+//       of its package folders (a host's `modulePackages`, the night's cwd). The exceptions are listed right
+//       here with their reasons, and one that matches nothing any more is refused as well — a list nobody
+//       prunes stops describing the code. (Host servers' names are held by the GCY4.1 check above, which also
+//       resolves them; they are not reported twice.)
+//   (b) a `testing` entry (`@gnauralcore/server/testing`, and any entry so named, by name or by path) is
+//       imported from test files only — bun's own matcher, isTestFile: production code never imports it;
+//   (c) layers: a module, HostKitCore and SharedPasCore import no host; HostKitCore no module; SharedPasCore
+//       nothing of the others; a host no other host; a module another module only along MODULE_DEPENDENCIES;
+//       a repo holding code has a layer;
+//   (d) the repo graph those imports draw has no cycle;
+//   (e) no file of a host's ui/ and server/ (hosts.json) is a copy of a file of a module, HostKitCore or
+//       SharedPasCore: none is equal after CRLF→LF (empty files and dotfiles aside; HostKitCore's templates are
+//       samples a host starts from), and no code file bears the name of one of theirs while most (over half) of
+//       its lines — those with a letter or a digit — are lines of that file: an edited copy, or a piece cut out
+//       of it. Measured at GCY4.2: of the host files named like a module/kit/shared one, the closest shares a
+//       third (MindWaveCore/server/log-chart.ts with SharedPasCore's: 37 of 114 lines, its import list), the
+//       rest at most 3% (protocol.ts, boot/panel-kit.ts, index.ts…). The name is what keeps the measure honest:
+//       across all names, unrelated pages share half their lines (LogPage.vue with AudioPage.vue: 11 of 22,
+//       template boilerplate).
+// Not seen (none exists in the workspace at GCY4.2): import() of a non-literal, import.meta.glob, <script
+// src>, style imports, JSDoc import types. Outside the step: hosts still reach BodyMonitorCore and HostKitCore
+// by relative paths — their entries are not declared; the NOTE below counts them, so the number is seen.
+const CONTRACT = {
+  // The component (GCY-D14). `file` is workspace-relative, `target` relative to the component's repo; the line
+  // is not written — it moves with every edit. The uitest entries are GCY4.1's (relocation-map.md): uitest runs
+  // under node (Playwright's chromium.launch() hangs under Bun 1.3.13 — UF-D2), and node resolves no tsconfig
+  // `paths`, so it cannot name @gnauralcore/*; owner's decision, GCY4.1.
+  GnauralCore: {
+    exceptions: [
+      { file: "MindWaveCore/uitest/src/probe-free-hand.ts", target: "ui/composables/time-format.ts", why: "uitest under node: parseTime" },
+      { file: "MindWaveCore/uitest/src/probe-free-hand.ts", target: "ui/i18n", why: "uitest under node: reads the module's locale files (new URL)" },
+      { file: "MindWaveCore/uitest/src/probe-graph-dragbars.ts", target: "ui/composables/time-format.ts", why: "uitest under node: parseTime" },
+      { file: "MindWaveCore/uitest/src/probe-seek-any-graph.ts", target: "ui/composables/time-format.ts", why: "uitest under node: parseTime" },
+      { file: "MindWaveCore/uitest/src/probe-schedule-refs-render.ts", target: "server/gnaural-schedule-refs.ts", why: "uitest under node: absolutizeScheduleRefs" },
+      { file: "MindWaveCore/uitest/src/probe-schedule-refs-render.ts", target: "cli/build/x64", why: "uitest: where the built Gnaural.exe lies" },
+      { file: "MindWaveCore/uitest/src/editor-commands-registry.ts", target: "ui/composables/editor-commands.ts", why: "uitest reads the command registry's source as data" },
+      { file: "MindWaveCore/uitest/src/sandbox.ts", target: "examples", why: "uitest's sandbox seeds the module's example schedules" },
+      // This validator reads the workspace by path — it is tooling, not a product.
+      { file: "validate-qa.js", target: "server/gnaural-audio-locks.ts", why: "imports the audio-lock flag's name (NP-D34)" },
+      { file: "validate-qa.js", target: "server/server-module.ts", why: "the file the dev-watch graph must reach (GCY4.1 e)" },
+    ],
+  },
+};
+// The layers of GCY-D1 (hosts are hosts.json's repos; the workspace root is tooling).
+const LAYERS = { GnauralCore: "module", BodyMonitorCore: "module", HostKitCore: "kit", SharedPasCore: "shared" };
+// A module's dependencies on other modules — each is a decision (GCY-D1, GCY-D20), so it is written here.
+const MODULE_DEPENDENCIES = { BodyMonitorCore: ["GnauralCore"] };
+// Samples a host's own file STARTS from (CLAUDE.md: `templates/app.cfg`, `templates/AppCore.ini`).
+const COPY_SOURCE_TEMPLATES = ["HostKitCore/templates"];
+// Counted for the OK line and the NOTE (null — not checked).
+let contractRefCount = null;
+let contractRepoEdges = null;
+let copySourceFiles = null;
+let outsideContract = null;
+{
+  const tsMain = join(repoRoot, "ui", "node_modules", "typescript", "lib", "typescript.js");
+  let ts = null;
+  try {
+    ts = (await import(pathToFileURL(tsMain).href)).default;
+  } catch (e) {
+    errors.push(`${tsMain.slice(workspaceDir.length + 1)} cannot be imported — the component's contract cannot be checked (GCY-D14): ${e.message}; run \`bun install\` in MindWaveCore/ui`);
+  }
+  if (ts !== null) {
+    const wsRel = (p) => relative(workspaceDir, p).replaceAll("\\", "/");
+    const startsIn = (aPath, aDir) => norm(aPath) === norm(aDir) || norm(aPath).startsWith(norm(aDir) + sep);
+    const hostList = hosts ?? [];
+    const hostRepos = new Set(hostList.map((h) => h.repo));
+    const repoByKey = new Map(
+      readdirSync(workspaceDir, { withFileTypes: true })
+        .filter((e) => (e.isDirectory() || e.isSymbolicLink()) && existsSync(join(workspaceDir, e.name, ".git")))
+        .map((e) => [e.name.toLowerCase(), e.name]),
+    );
+    /** The repo a path lies in: its folder name, "." for the workspace root's own files, null outside. */
+    const repoOf = (aAbs) => {
+      const r = relative(workspaceDir, aAbs);
+      if (r === "" || r.startsWith("..") || isAbsolute(r)) return null;
+      return repoByKey.get(r.split(/[\\/]/)[0].toLowerCase()) ?? ".";
+    };
+    const roleOf = (aRepo) => (aRepo === "." ? "tool" : hostRepos.has(aRepo) ? "host" : (LAYERS[aRepo] ?? null));
+    const SKIP_SEGMENTS = new Set(["node_modules", "dist", "public", ".quasar"]);
+    const filesCache = new Map();
+    /** A repo's files, tracked or not yet added — gitignored ones, node_modules and build output aside. */
+    const filesOf = (aRepo) => {
+      if (!filesCache.has(aRepo)) {
+        const cwd = aRepo === "." ? workspaceDir : join(workspaceDir, aRepo);
+        const ls = Bun.spawnSync(["git", "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard"], { cwd });
+        if (!ls.success) errors.push(`${aRepo}: git ls-files failed — the component's contract cannot be checked there (GCY-D14)`);
+        filesCache.set(
+          aRepo,
+          !ls.success
+            ? []
+            : ls.stdout
+                .toString()
+                .split("\n")
+                .filter((f) => f !== "" && !f.split("/").some((s) => SKIP_SEGMENTS.has(s)))
+                .map((f) => join(cwd, f))
+                .filter((f) => existsSync(f)),
+        );
+      }
+      return filesCache.get(aRepo);
+    };
+    const CODE_FILE = /\.(?:[cm]?[jt]sx?|vue)$/;
+    const allRepos = [".", ...repoByKey.values()];
+    const codeFiles = allRepos.flatMap((r) => filesOf(r).filter((f) => CODE_FILE.test(f)));
+    for (const repo of new Set(codeFiles.map(repoOf))) {
+      if (repo !== null && roleOf(repo) === null) {
+        errors.push(`${repo} holds code but has no layer — add it to LAYERS in validate-qa.js (module, kit or shared), or to hosts.json (GCY-D1)`);
+      }
+    }
+
+    // --- the workspace's packages, by name: a package.json at a repo's root or one level inside it
+    const packages = new Map();
+    const knownDependencies = new Set();
+    for (const pkgPath of allRepos.flatMap((r) => filesOf(r).filter((f) => basename(f) === "package.json"))) {
+      let pkg;
+      try {
+        pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+      } catch (e) {
+        errors.push(`${wsRel(pkgPath)}: not valid JSON — the component's contract cannot be checked against it (${e.message}) (GCY-D14)`);
+        continue;
+      }
+      for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
+        for (const name of Object.keys(pkg?.[field] ?? {})) knownDependencies.add(name);
+      }
+      const depth = wsRel(pkgPath).split("/").length;
+      if (typeof pkg?.name === "string" && repoOf(pkgPath) !== "." && depth <= 3) {
+        packages.set(pkg.name, { dir: dirname(pkgPath), repo: repoOf(pkgPath), pkgPath, exports: typeof pkg.exports === "object" && pkg.exports !== null ? pkg.exports : {} });
+      }
+    }
+    const packageOf = (aSpec) => aSpec.split("/").slice(0, aSpec.startsWith("@") ? 2 : 1).join("/");
+    // A name in a contract repo's scope is that repo's, even when no package bears it (a typo is refused).
+    const contractScopes = new Set([...packages.entries()].filter(([n, p]) => Object.hasOwn(CONTRACT, p.repo) && n.startsWith("@")).map(([n]) => n.split("/")[0]));
+    const isTestingEntry = (aSubpath) => aSubpath.split("/").at(-1) === "testing";
+    const testingFiles = new Set();
+    for (const p of packages.values()) {
+      for (const [sub, target] of Object.entries(p.exports)) if (typeof target === "string" && isTestingEntry(sub)) testingFiles.add(norm(resolve(p.dir, target)));
+    }
+    const packageDirsOf = (aRepo) => new Set([...packages.values()].filter((p) => p.repo === aRepo).map((p) => relative(join(workspaceDir, aRepo), p.dir).replaceAll("\\", "/")));
+    // The hosts' aliases, from the tsconfig programs that type-check them (the UI's carries the factory's paths).
+    const aliasTables = [];
+    for (const h of hostList) {
+      for (const config of [join(h.uiAbs, "tsconfig.json"), join(h.serverAbs, "tsconfig.json")]) {
+        if (!existsSync(config)) continue;
+        const parsed = ts.getParsedCommandLineOfConfigFile(config, { noEmit: true }, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} });
+        const paths = parsed?.options.paths;
+        if (paths) aliasTables.push({ repo: h.repo, base: parsed.options.pathsBasePath ?? dirname(config), paths });
+      }
+    }
+    const MODULE_EXTENSIONS = ["", ".ts", ".tsx", ".d.ts", ".js", ".mjs", ".cjs", ".vue", ".json", `${sep}index.ts`, `${sep}index.js`];
+    /** The file an import of `aAbs` loads — or `aAbs` itself when nothing is there. */
+    const resolveModule = (aAbs) => {
+      const bases = /\.[cm]?js$/.test(aAbs) ? [aAbs, aAbs.replace(/\.([cm]?)js$/, ".$1ts")] : [aAbs];
+      for (const base of bases) {
+        for (const ext of MODULE_EXTENSIONS) {
+          try {
+            if (statSync(base + ext).isFile()) return base + ext;
+          } catch {
+            // Not this candidate.
+          }
+        }
+      }
+      return aAbs;
+    };
+    /** Where an alias sends `aSpec` from a file of `aRepo` — every host's table when the file is no host's. */
+    const aliasTargets = (aSpec, aRepo) => {
+      const out = [];
+      for (const table of aliasTables.filter((t) => !hostRepos.has(aRepo) || t.repo === aRepo)) {
+        let best = null;
+        for (const [key, values] of Object.entries(table.paths)) {
+          const star = key.indexOf("*");
+          const hit = star < 0 ? key === aSpec : aSpec.length >= key.length - 1 && aSpec.startsWith(key.slice(0, star)) && aSpec.endsWith(key.slice(star + 1));
+          if (hit && Array.isArray(values) && typeof values[0] === "string" && (best === null || (star < 0 ? Infinity : star) > best.weight)) {
+            best = { weight: star < 0 ? Infinity : star, value: star < 0 ? values[0] : values[0].replace("*", aSpec.slice(star, aSpec.length - (key.length - star - 1))) };
+          }
+        }
+        if (best !== null) out.push(resolveModule(resolve(table.base, best.value)));
+      }
+      return out;
+    };
+    const isExternal = (aSpec) => aSpec === "bun" || /^(?:node|bun):/.test(aSpec) || builtinModules.includes(aSpec.split("/")[0]) || knownDependencies.has(packageOf(aSpec));
+
+    // --- every module reference and every string naming a path inside a contract repo
+    const contractNames = Object.keys(CONTRACT);
+    const CONTRACT_PATH = new RegExp(`(?:^|/)(${contractNames.join("|")})(?:/|$)`);
+    const refs = [];
+    const kindOf = (aFile) => (/\.tsx$/.test(aFile) ? ts.ScriptKind.TSX : /\.jsx$/.test(aFile) ? ts.ScriptKind.JSX : /\.[cm]?js$/.test(aFile) ? ts.ScriptKind.JS : ts.ScriptKind.TS);
+    for (const file of codeFiles) {
+      const text = readFileSync(file, "utf8");
+      const from = repoOf(file);
+      const parts = file.endsWith(".vue")
+        ? [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => ({ text: m[1], line0: text.slice(0, m.index + m[0].indexOf(">") + 1).split("\n").length - 1 }))
+        : [{ text, line0: 0 }];
+      for (const part of parts) {
+        // Without parent links (a third faster over the workspace, measured); visit() carries the parent.
+        const sf = ts.createSourceFile(file, part.text, ts.ScriptTarget.Latest, false, kindOf(file));
+        const lineOf = (aNode) => sf.getLineAndCharacterOfPosition(aNode.getStart(sf)).line + 1 + part.line0;
+        const specifiers = new Set();
+        const addImport = (aLiteral, aHow) => {
+          specifiers.add(aLiteral);
+          refs.push({ kind: "import", file, from, line: lineOf(aLiteral), spec: aLiteral.text, how: aHow });
+        };
+        const visit = (node, parent) => {
+          if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
+            addImport(node.moduleSpecifier, "import");
+          } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
+            addImport(node.moduleReference.expression, "import");
+          } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+            addImport(node.argument.literal, "import");
+          } else if (ts.isCallExpression(node) && node.arguments.length > 0 && ts.isStringLiteralLike(node.arguments[0])
+            && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+            addImport(node.arguments[0], "import");
+          } else if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "URL" && node.arguments?.length === 2
+            && ts.isStringLiteralLike(node.arguments[0]) && node.arguments[1].getText(sf) === "import.meta.url") {
+            addImport(node.arguments[0], "url");
+          } else if (!specifiers.has(node) && (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node))
+            && /^\S+$/.test(node.text) && CONTRACT_PATH.test(node.text.replaceAll("\\", "/"))) {
+            // A path, not prose (no whitespace). Arguments of one call are one path: join(root, "GnauralCore", "ui").
+            let joined = node.text;
+            let open = ts.isTemplateHead(node) || ts.isTemplateMiddle(node);
+            if (ts.isCallExpression(parent) && parent.arguments.includes(node)) {
+              const rest = parent.arguments.slice(parent.arguments.indexOf(node) + 1);
+              const stop = rest.findIndex((a) => !ts.isStringLiteralLike(a));
+              joined = [node.text, ...(stop < 0 ? rest : rest.slice(0, stop)).map((a) => a.text)].join("/");
+              open = stop >= 0;
+            }
+            const path = joined.replaceAll("\\", "/");
+            const m = CONTRACT_PATH.exec(path);
+            const at = m.index + (m[0].startsWith("/") ? 1 : 0) + m[1].length;
+            const target = posix.normalize(`./${path.slice(at)}`).replace(/^\.?\/*|\/+$/g, "");
+            refs.push({ kind: "path", file, from, line: lineOf(node), spec: node.text, repo: m[1], target, open });
+          }
+          ts.forEachChild(node, (child) => visit(child, node));
+        };
+        visit(sf, undefined);
+      }
+    }
+
+    // --- the rules
+    const exceptionUsed = new Set();
+    const exceptionFor = (aFile, aRepo, aTarget) => {
+      const list = CONTRACT[aRepo]?.exceptions ?? [];
+      const i = list.findIndex((x) => x.file === wsRel(aFile) && x.target === aTarget);
+      if (i >= 0) exceptionUsed.add(`${aRepo}#${i}`);
+      return i >= 0;
+    };
+    const heldByServerNameCheck = (aFile) => hostList.some((h) => startsIn(aFile, h.serverAbs));
+    const edges = new Map(); // from → Map(to → [site])
+    const addEdge = (aFrom, aTo, aSite) => {
+      if (aFrom === null || aTo === null || aFrom === aTo || aFrom === ".") return;
+      if (!edges.has(aFrom)) edges.set(aFrom, new Map());
+      const to = edges.get(aFrom);
+      if (!to.has(aTo)) to.set(aTo, []);
+      to.get(aTo).push(aSite);
+    };
+    let passed = 0;
+    const outside = { BodyMonitorCore: 0, HostKitCoreServer: 0 };
+    for (const r of refs) {
+      const site = `${wsRel(r.file)}:${r.line}`;
+      if (r.kind === "path") {
+        if (r.from === r.repo) continue;
+        if (!r.open && (r.target === "" || packageDirsOf(r.repo).has(r.target))) passed += 1;
+        else if (exceptionFor(r.file, r.repo, r.target)) passed += 1;
+        else {
+          errors.push(
+            `${site} names a path inside ${r.repo} ("${r.spec}" → ${r.repo}/${r.target}${r.open ? "/…" : ""}) — outside the component only its repo and package ` +
+              `folders are named; take it through a declared entry, or list the exception with its reason in CONTRACT (validate-qa.js) (GCY-D14, rule a)`,
+          );
+        }
+        continue;
+      }
+      const spec = r.spec.replace(/[?#].*$/, "");
+      let targets = [];
+      let via = "path";
+      if (spec.startsWith(".") || isAbsolute(spec) || /^[A-Za-z]:[\\/]/.test(spec) || spec.startsWith("file:")) {
+        let abs;
+        try {
+          abs = spec.startsWith("file:") ? fileURLToPath(spec) : resolve(dirname(r.file), spec);
+        } catch {
+          continue;
+        }
+        targets = [r.how === "url" ? abs : resolveModule(abs)];
+      } else {
+        const name = packageOf(spec);
+        const pkg = packages.get(name);
+        if (pkg !== undefined || contractScopes.has(name.split("/")[0])) {
+          via = "name";
+          const subpath = spec === name ? "." : `.${spec.slice(name.length)}`;
+          const entry = typeof pkg?.exports[subpath] === "string" ? pkg.exports[subpath] : null;
+          if (pkg?.repo !== r.from && entry === null && !heldByServerNameCheck(r.file)) {
+            const declared = Object.keys(pkg?.exports ?? {}).filter((k) => typeof pkg.exports[k] === "string").map((k) => `"${k}"`).join(", ");
+            errors.push(
+              pkg === undefined
+                ? `${site} imports "${r.spec}" — no package of the workspace is named "${name}" (GCY-D14, rule a)`
+                : `${site} imports "${r.spec}" — "${subpath}" is not an entry ${name} declares (its \`exports\` in ${wsRel(pkg.pkgPath)}: ${declared || "none"}); ` +
+                  `a new need is a new entry there, never a deep path (GCY-D14, rule a)`,
+            );
+          }
+          if (pkg !== undefined) addEdge(r.from, pkg.repo, site);
+          if (entry !== null) targets = [resolveModule(resolve(pkg.dir, entry))];
+          if (entry !== null && pkg.repo !== r.from && Object.hasOwn(CONTRACT, pkg.repo)) passed += 1;
+        } else {
+          targets = aliasTargets(spec, r.from).filter((t) => !t.split(/[\\/]/).includes("node_modules"));
+          via = "alias";
+          if (targets.length === 0) {
+            if (!isExternal(spec) && aliasTargets(spec, r.from).length === 0 && !["host", "tool"].includes(roleOf(r.from))) {
+              errors.push(
+                `${site} imports "${r.spec}" — no package, alias or declared dependency of the workspace carries that name, so which repo it reaches ` +
+                  `cannot be told; declare the dependency in the package.json of its folder (GCY-D1, rule c)`,
+              );
+            }
+            continue;
+          }
+        }
+      }
+      for (const target of targets) {
+        if (testingFiles.has(norm(target)) && !isTestFile(r.file) && norm(target) !== norm(r.file)) {
+          errors.push(`${site} imports "${r.spec}" — a \`testing\` entry (${wsRel(target)}) serves TESTS only; production code never imports it (GCY-D14, rule b)`);
+        }
+        if (via === "name") continue; // its repo is the package's, added above
+        const to = repoOf(target);
+        if (to === null) continue;
+        addEdge(r.from, to, site);
+        if (Object.hasOwn(CONTRACT, to) && to !== r.from) {
+          const inRepo = relative(join(workspaceDir, to), target).replaceAll("\\", "/");
+          if (via === "alias") {
+            errors.push(`${site} imports "${r.spec}" — an alias that lands inside ${to} (${wsRel(target)}); outside the component it is imported by package name, through an entry its package.json declares, not by an alias (GCY-D14, rule a)`);
+          } else if (exceptionFor(r.file, to, inRepo)) {
+            passed += 1;
+          } else {
+            errors.push(
+              `${site} imports "${r.spec}" — a path into ${to} (${to}/${inRepo}); outside the component it is imported by package name, through an entry ` +
+                `its package.json declares (GCY-D14, rule a)`,
+            );
+          }
+        }
+        if (via === "path" && hostRepos.has(r.from)) {
+          if (to === "BodyMonitorCore") outside.BodyMonitorCore += 1;
+          if (to === "HostKitCore" && startsIn(target, join(workspaceDir, "HostKitCore", "server"))) outside.HostKitCoreServer += 1;
+        }
+      }
+    }
+    for (const [repo, { exceptions }] of Object.entries(CONTRACT)) {
+      exceptions.forEach((x, i) => {
+        if (!exceptionUsed.has(`${repo}#${i}`)) {
+          errors.push(
+            `CONTRACT exception ${x.file} → ${repo}/${x.target} (${x.why}) matches nothing any more — the import or read is gone (or moved); ` +
+              `remove the entry from validate-qa.js (GCY-D14, rule a)`,
+          );
+        }
+      });
+    }
+    // Layers (c), site by site, at most five per pair of repos.
+    for (const [from, tos] of edges) {
+      for (const [to, sites] of tos) {
+        const f = roleOf(from);
+        const t = roleOf(to);
+        let problem = null;
+        if (f === null) continue; // reported above
+        if (t === null) problem = `${to} has no layer (LAYERS in validate-qa.js)`;
+        else if (t === "tool") problem = `the workspace root is tooling, not code a product imports`;
+        else if (t === "host") problem = f === "host" ? `a host imports another host (${to})` : `${from} (${f === "kit" ? "HostKitCore" : f}) imports a host (${to}) — hosts → modules → HostKitCore, never back (GCY-D1, rule c)`;
+        else if (f === "kit" && t === "module") problem = `HostKitCore imports a module (${to}) — the kit knows no module (GCY-D1, rule c)`;
+        else if (f === "shared") problem = `SharedPasCore imports ${to} — the shared layer imports nothing of the workspace (GCY-D1, rule c)`;
+        else if (f === "module" && t === "module" && !(MODULE_DEPENDENCIES[from] ?? []).includes(to)) {
+          problem = `module ${from} imports module ${to}, which is not its declared dependency (MODULE_DEPENDENCIES in validate-qa.js: ${JSON.stringify(MODULE_DEPENDENCIES)}) — a module uses another's public API in one direction only (GCY-D1, rule c)`;
+        }
+        if (problem === null) continue;
+        for (const s of sites.slice(0, 5)) errors.push(`${s}: ${problem}`);
+        if (sites.length > 5) errors.push(`…and ${sites.length - 5} more import(s) ${from} → ${to} (rule c)`);
+      }
+    }
+    // Cycles (d): strongly connected components of the repo graph (Tarjan), each named by one cycle in it.
+    {
+      const index = new Map();
+      const low = new Map();
+      const stack = [];
+      const onStack = new Set();
+      let counter = 0;
+      const sccs = [];
+      const strong = (v) => {
+        index.set(v, counter);
+        low.set(v, counter);
+        counter += 1;
+        stack.push(v);
+        onStack.add(v);
+        for (const w of edges.get(v)?.keys() ?? []) {
+          if (!index.has(w)) {
+            strong(w);
+            low.set(v, Math.min(low.get(v), low.get(w)));
+          } else if (onStack.has(w)) low.set(v, Math.min(low.get(v), index.get(w)));
+        }
+        if (low.get(v) === index.get(v)) {
+          const scc = [];
+          let w;
+          do {
+            w = stack.pop();
+            onStack.delete(w);
+            scc.push(w);
+          } while (w !== v);
+          if (scc.length > 1) sccs.push(scc);
+        }
+      };
+      for (const v of edges.keys()) if (!index.has(v)) strong(v);
+      for (const scc of sccs) {
+        const inScc = new Set(scc);
+        const start = [...scc].sort()[0];
+        // One path start → … → start inside the component (breadth first, so the shortest).
+        const prev = new Map();
+        const queue = [...(edges.get(start)?.keys() ?? [])].filter((w) => inScc.has(w));
+        for (const w of queue) prev.set(w, start);
+        while (queue.length > 0 && !prev.has(`${start}#back`)) {
+          const v = queue.shift();
+          for (const w of edges.get(v)?.keys() ?? []) {
+            if (w === start) {
+              prev.set(`${start}#back`, v);
+              break;
+            }
+            if (inScc.has(w) && !prev.has(w)) {
+              prev.set(w, v);
+              queue.push(w);
+            }
+          }
+        }
+        const cycle = [start];
+        for (let v = prev.get(`${start}#back`); v !== undefined && v !== start; v = prev.get(v)) cycle.unshift(v);
+        cycle.unshift(start);
+        const hops = cycle.slice(1).map((v, i) => `${cycle[i]} → ${v} (${edges.get(cycle[i]).get(v)[0]})`);
+        errors.push(`repos import each other in a cycle: ${cycle.join(" → ")} — ${hops.join("; ")} (GCY-D1, rule d)`);
+      }
+    }
+
+    // --- copies (e)
+    const significant = (aText) => new Set(aText.replace(/\r\n/g, "\n").split("\n").map((l) => l.trim()).filter((l) => /[\p{L}\p{N}]/u.test(l)));
+    /** The content's sha256 after CRLF→LF (a binary file as it is) and its length; null for an empty file. */
+    const contentOf = (aAbs) => {
+      const buf = readFileSync(aAbs);
+      const data = buf.includes(0) ? buf : Buffer.from(buf.toString("latin1").replace(/\r\n/g, "\n"), "latin1");
+      if (data === buf ? buf.length === 0 : data.toString("latin1").trim() === "") return null;
+      return { key: createHash("sha256").update(data).digest("hex"), length: data.length };
+    };
+    const hostFiles = hostList.flatMap((h) =>
+      filesOf(h.repo)
+        .filter((f) => [h.uiAbs, h.serverAbs].some((d) => startsIn(f, d)) && !basename(f).startsWith("."))
+        .map((f) => ({ h, f, content: contentOf(f) })),
+    );
+    const hostLengths = hostFiles.filter((x) => x.content !== null).map((x) => x.content.length);
+    const sources = [...repoByKey.values()]
+      .filter((r) => ["module", "kit", "shared"].includes(roleOf(r)))
+      .flatMap((r) => filesOf(r))
+      .filter((f) => !basename(f).startsWith(".") && !COPY_SOURCE_TEMPLATES.some((t) => startsIn(f, join(workspaceDir, t))));
+    const sourceByHash = new Map();
+    const sourceCodeByName = new Map();
+    for (const f of sources) {
+      // Only a file that could equal some host file is read: LF never grows a file, CRLF at most doubles it.
+      const size = statSync(f).size;
+      if (hostLengths.some((n) => n <= size && size <= 2 * n)) {
+        const content = contentOf(f);
+        if (content !== null && !sourceByHash.has(content.key)) sourceByHash.set(content.key, f);
+      }
+      if (CODE_FILE.test(f)) {
+        const name = basename(f).toLowerCase();
+        if (!sourceCodeByName.has(name)) sourceCodeByName.set(name, []);
+        sourceCodeByName.get(name).push(f);
+      }
+    }
+    for (const { h, f, content } of hostFiles) {
+      if (content !== null && sourceByHash.has(content.key)) {
+        errors.push(`host "${h.id}": ${wsRel(f)} is a copy of ${wsRel(sourceByHash.get(content.key))} — a host takes a module's or HostKitCore's file through its entry, never as a copy (GCY-D14, rule e)`);
+        continue;
+      }
+      if (!CODE_FILE.test(f)) continue;
+      const mine = significant(readFileSync(f, "utf8"));
+      if (mine.size === 0) continue;
+      for (const s of sourceCodeByName.get(basename(f).toLowerCase()) ?? []) {
+        const theirs = significant(readFileSync(s, "utf8"));
+        const common = [...mine].filter((l) => theirs.has(l)).length;
+        if (common * 2 > mine.size) {
+          errors.push(
+            `host "${h.id}": ${wsRel(f)} is mostly ${wsRel(s)} (${common} of its ${mine.size} lines) — an edited copy; take the file through the module's ` +
+              `entry, or move the difference into the module (GCY-D14, rule e)`,
+          );
+        }
+      }
+    }
+    contractRefCount = passed;
+    contractRepoEdges = [...edges.values()].reduce((n, tos) => n + tos.size, 0);
+    copySourceFiles = sources.length;
+    outsideContract = outside;
+  }
+}
+
 // --- findings ---------------------------------------------------------------------------------
 const STATUSES = new Set(["new", "triage", "confirmed", "rejected", "planned", "fixed", "regressed"]);
 const VERDICTS = new Set(["bug", "by-design", "wontfix"]);
@@ -1140,6 +1645,8 @@ console.log(
     `${hosts?.length ?? "?"} host(s) of hosts.json built and type-checked by the night; ` +
     `${hostModuleNames ?? "?"} module name(s) in host servers resolve to declared entries, ` +
     `the dev-watch graph reaches GnauralCore's server module in ${hostGraphsReachingComponent ?? "?"} host(s); ` +
+    `${contractRefCount ?? "?"} reference(s) into the component hold its contract, ${contractRepoEdges ?? "?"} repo-to-repo import edge(s) keep the layers ` +
+    `without a cycle, no host file copies one of ${copySourceFiles ?? "?"} module/kit/shared files; ` +
     `all refs resolve; ` +
     `${openLocks} finding(s) awaiting a fix.`,
 );
@@ -1159,4 +1666,12 @@ if (testsDoc) {
   if (uncovered.length) {
     console.log(`NOTE (QA-D2): ${uncovered.length} invariant(s) not covered by "fast" or a unit — ${uncovered.join(", ")}`);
   }
+}
+// GCY4.2: what the contract lock does not hold yet — hosts importing BodyMonitorCore and HostKitCore/server by
+// relative path, their entries not declared. Reported, not enforced; the number should go down, never up.
+if (outsideContract !== null && outsideContract.BodyMonitorCore + outsideContract.HostKitCoreServer > 0) {
+  console.log(
+    `NOTE (GCY4.2): outside the contract lock — hosts import BodyMonitorCore by ${outsideContract.BodyMonitorCore} relative path(s) and ` +
+      `HostKitCore/server by ${outsideContract.HostKitCoreServer}; their entries are not declared`,
+  );
 }

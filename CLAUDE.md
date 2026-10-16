@@ -52,10 +52,13 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   entry, never a deep path. Host UIs get the names from the factory (`modulePackages`, below), host
   servers from the `paths` of their `server/tsconfig.json` (Bun reads them at runtime; MindWave's:
   `@gnauralcore/server`, `/testing`, `@gnauralcore/ui/protocol`); `validate-qa.js` checks that every
-  such name in a host's server code is a declared entry resolving to the declared file. The listed
-  exception is `MindWaveCore/uitest` — it runs under node, which resolves no `paths`, so its few imports
-  and reads of GnauralCore files stay relative (the list: `relocation-map.md`, GCY4.1; the contract lock
-  that holds it is GCY4.2).
+  such name in a host's server code is a declared entry resolving to the declared file; since GCY4.2 its
+  contract lock holds the rest in every repo — no relative path, alias or undeclared name into GnauralCore,
+  `testing` only from `*.test.ts`, the layers and no module cycle, no copy of a module, HostKitCore or
+  SharedPasCore file in a host (AGENTS.md, «Component contract»). The listed exception is
+  `MindWaveCore/uitest` — it runs under node, which resolves no `paths`, so its few imports and reads of
+  GnauralCore files stay relative (the list, with reasons: `CONTRACT` in `validate-qa.js`; a stale entry
+  reddens; history: `relocation-map.md`).
 - `SharedPasCore` — shared Pascal units and the TS that is genuinely shared (`ts/json-line.ts`,
   `ts/sensor-events.ts`, `ts/log-chart.ts`; imported by relative path). Since GCY3.1 (GCY-D23) the
   browser↔server protocol lives with its owners — `GnauralCore/ui/protocol/` (audio, schedule, editor,

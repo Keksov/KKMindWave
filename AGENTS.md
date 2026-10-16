@@ -10,7 +10,10 @@ Binding rules (current AND future subsystems):
 
 - New per-file state = a **project section** (one subsystem = one section, opaque JSON). Client:
   `readProjectSectionFor` / `writeProjectSectionFor` from `GnauralCore/ui/composables/use-project.ts`
-  (debounce + flush-on-switch/unload are built in). Server: the `projectStore` singleton.
+  (debounce + flush-on-switch/unload are built in). Server: the `projectStore` singleton. By these
+  paths only INSIDE GnauralCore: a host or another module takes them through a declared entry of the
+  component's package — none exports them yet, so the first such need adds the entry (a deep path is
+  refused, see «Component contract» below).
 - **Register the section name** in the guide's registry table in the same commit — an unregistered
   name risks silently corrupting another subsystem's section.
 - Settings follow **editor defaults + project overrides** (PR-D13): the project stores only its own
@@ -22,6 +25,28 @@ Binding rules (current AND future subsystems):
 - Server code whose output depends on project state (renders etc.) must fold that state into its
   **cache key** (see `voiceMuteFingerprint` in `GnauralCore/server/audio-render.ts`; before GCY3.6 it lived
   in `MindWaveCore/server/server.ts`).
+
+## Component contract: imports across repos are under a lock
+
+Hosts (`hosts.json`) and other modules take GnauralCore **by package name, only through the entries its
+package.json files declare** in `exports` (`@gnauralcore/ui`, `@gnauralcore/server`; GCY-D14); inside
+GnauralCore its own files stay relative. `testing` entries are for `*.test.ts` only. Layers (GCY-D1):
+hosts → modules → HostKitCore; a module imports no host, HostKitCore no module, SharedPasCore nothing of
+the others; module → module only along `MODULE_DEPENDENCIES` (BodyMonitorCore → GnauralCore, never back),
+no cycles; no file in a host's `ui/`/`server/` is a copy, or mostly a copy, of a module, HostKitCore or
+SharedPasCore file.
+`validate-qa.js` holds all of this (block GCY4.2) over every code file of every repo, in each step's
+verify and at night — a deep import builds, type-checks and passes every suite, so nothing else sees it.
+
+- **Need something no entry gives?** Add an entry to the package's `exports` (`GnauralCore/ui/package.json`
+  or `GnauralCore/server/package.json`) and regenerate every host's `tsconfig.hostkit.json` (CLAUDE.md,
+  `modulePackages`) — never a deep path, an alias or a copy.
+- **Exceptions** (relative paths into GnauralCore that stay: `MindWaveCore/uitest`, which runs under node,
+  and the validator itself) are the `CONTRACT` list in `validate-qa.js`, each with its reason. A new one
+  needs a reason that holds; one whose import is gone reddens until the entry is removed.
+- **A new module → module dependency is a decision**: it goes into `MODULE_DEPENDENCIES` with the step
+  that needs it. Hosts still reach BodyMonitorCore and HostKitCore by relative paths (their entries are
+  not declared yet); the validator's `NOTE (GCY4.2)` line counts them.
 
 ## Ledger discipline (Plan+Ledger method)
 
