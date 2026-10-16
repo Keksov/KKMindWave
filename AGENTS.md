@@ -238,7 +238,11 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
 4. **Runs go through the sandbox** (`HK_WRITE_FENCE`, `HK_RUNTIME_DIR`; port `HK_UITEST_PORT`, ready
    sandbox `HK_SANDBOX_DIR` — GCY-D38; the old `MW_*` names are read as fallbacks until phase 6 of the
    gnauralcity plan): write-through (JF-D2) puts editor edits into the source `.gnaural`, so an
-   unfenced fuzz run corrupts real files. **На корпусе
+   unfenced fuzz run corrupts real files. **Хост песочницы** — `HK_UITEST_HOST` (GCY-D31, GCY5.1): id из
+   `hosts.json`, по умолчанию `mindwave`; раннер ставит его из поля `host` записи `tests.json`, а поле
+   обязательно у КАЖДОЙ записи (`validate-qa.js`) — новый аудио-сценарий выбирает хост сознательно, а
+   не молчанием. Корпус — свой на хост (`HOST_CORPORA`, `uitest/src/hosts.ts`); корпусный тест хоста
+   без корпуса краснеет в валидаторе и не запускается раннером. **На корпусе
    откат восстанавливает файл и журнал, но НЕ секции проекта** (вид дорожки, раскладка, высоты):
    тест, который их меняет, обязан вернуть найденное состояние сам и создавать своё предусловие, а
    не предполагать его. 2026-08-17 новый T-35 оставил снятой галочку «Gnaural расписание» — и

@@ -185,8 +185,8 @@ if (testsDoc && runnerSteps) {
 // --- the host registry: every host is built and type-checked (GCY-D32, GCY-D19) -----------------
 // A host is a product assembled from HostKitCore and the modules — MindWave today, Gnauralcity from
 // GCY2.1. Which hosts exist is DATA, kept in one file at the workspace root (hosts.json) and read by
-// everyone who must treat each host alike: this validator now; verify-steps.ts, the uitest sandbox and
-// bundle-worker.ps1 as the plan moves them onto it. The reason is GCY-D19: a change to a module or to
+// everyone who must treat each host alike: this validator and, since GCY5.1, the uitest sandbox
+// (uitest/src/hosts.ts); verify-steps.ts and bundle-worker.ps1 as the plan moves them onto it. The reason is GCY-D19: a change to a module or to
 // HostKitCore is checked by building EVERY registered host, and a host that one reader knows about
 // and another does not is the same silent drop-out as a test file run by nothing (F-0065).
 // A broken registry is refused loudly, and the well-formed entries are still checked below — one bad
@@ -284,6 +284,70 @@ if (hosts !== null && runnerSteps) {
       errors.push(
         `host "${h.id}" (hosts.json) is type-checked by no verify step — verify-steps.ts needs a step with cwd ${h.uiDir} ` +
           `running \`bun run typecheck:app\` or \`bun run typecheck\` (GCY-D32)`,
+      );
+    }
+  }
+}
+
+// --- the host of each test, and its corpus (GCY5.1, GCY-D31) ---------------------------------------------
+// uitest runs a test against ONE host of the registry: the runner (uitest/src/corpus-runner.ts) hands the
+// test's `host` to the child as HK_UITEST_HOST, and the sandbox raises that host's server, its trail and its
+// data root (uitest/src/hosts.ts). D31 says "by default — MindWave", and the default is written out, not
+// implied: from GCY5.2 the audio scenarios belong to Gnauralcity, so a new record silently defaulting to
+// MindWave would put a new audio lock on the wrong host — the field is required of EVERY record, units and
+// removed ones included (one rule, no reading of kind or state before it applies).
+// The corpus is per host too (D31), and it is not in git, so what a host HAS is its declaration —
+// HOST_CORPORA in uitest/src/hosts.ts, read here as a value (the F-0059 principle: never a copied table). A
+// test that runs on the corpus (any non-unit record not removed whose corpusSafe is not false) on a host
+// without a declared corpus is refused here, as the runner refuses it before running anything.
+let hostCorpora = null;
+{
+  const hostsModulePath = join(repoRoot, "uitest", "src", "hosts.ts");
+  try {
+    hostCorpora = (await import(pathToFileURL(hostsModulePath).href)).HOST_CORPORA ?? null;
+    if (hostCorpora === null || typeof hostCorpora !== "object") {
+      errors.push(`${hostsModulePath}: exports no HOST_CORPORA object — no test's corpus can be checked (GCY-D31)`);
+      hostCorpora = null;
+    }
+  } catch (e) {
+    errors.push(`${hostsModulePath}: cannot be imported — no test's host corpus can be checked (${e.message}) (GCY-D31)`);
+  }
+}
+const testsPerHost = {};
+if (testsDoc) {
+  const hostIds = hosts === null ? null : new Set(hosts.map((h) => h.id));
+  if (hostCorpora !== null && hostIds !== null) {
+    const seenDirs = new Map();
+    for (const [id, rel] of Object.entries(hostCorpora)) {
+      const who = `uitest/src/hosts.ts: HOST_CORPORA["${id}"]`;
+      if (!hostIds.has(id)) errors.push(`${who} names no host of hosts.json (${[...hostIds].join(", ")}) (GCY-D31)`);
+      // Inside uitest/corpus/ (gitignored there), forward slashes, no "."/".." hops: a corpus of one host
+      // that reaches another's, or the real data, would roll back what it does not own.
+      if (typeof rel !== "string" || !/^corpus(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$/.test(rel)) {
+        errors.push(`${who} = ${JSON.stringify(rel)} must be a folder under uitest/corpus/, written "corpus/<name>[/<name>…]" (GCY-D31)`);
+        continue;
+      }
+      const key = rel.toLowerCase();
+      const clash = [...seenDirs.entries()].find(([d]) => d === key || d.startsWith(`${key}/`) || key.startsWith(`${d}/`));
+      if (clash) errors.push(`${who} = "${rel}" overlaps the corpus of "${clash[1]}" — a corpus is one host's own (GCY-D31)`);
+      seenDirs.set(key, id);
+    }
+  }
+  for (const t of testsDoc.tests ?? []) {
+    if (!("host" in t)) {
+      errors.push(`${t.id}: missing field host — the hosts.json id of the host the runner gives the test ("mindwave" for MindWave) (GCY-D31)`);
+      continue;
+    }
+    if (hostIds === null) continue; // the registry is refused above; nothing to check the value against
+    if (typeof t.host !== "string" || !hostIds.has(t.host)) {
+      errors.push(`${t.id}: host ${JSON.stringify(t.host)} is not a host of hosts.json (${[...hostIds].join(", ")}) (GCY-D31)`);
+      continue;
+    }
+    testsPerHost[t.host] = (testsPerHost[t.host] ?? 0) + 1;
+    if (hostCorpora !== null && t.state !== "removed" && t.kind !== "unit" && t.corpusSafe !== false && !Object.hasOwn(hostCorpora, t.host)) {
+      errors.push(
+        `${t.id}: runs on the corpus (corpusSafe is not false) of host "${t.host}", which has no uitest corpus — declare one in ` +
+          `HOST_CORPORA (uitest/src/hosts.ts) and seed it, or give the test corpusSafe:false with its reason (GCY-D31)`,
       );
     }
   }
@@ -1714,6 +1778,7 @@ console.log(
     `${scannedTestFiles ?? "?"} test files all reachable by a verify step, ` +
     `${typedTestFiles ?? "?"} UI test files and ${typedServerFiles ?? "?"} server .ts files type-checked by typecheck and the night; ` +
     `${hosts?.length ?? "?"} host(s) of hosts.json built and type-checked by the night; ` +
+    `every test names its host (${Object.entries(testsPerHost).map(([h, n]) => `${h} ${n}`).join(", ") || "none"}) and every corpus test's host has a corpus; ` +
     `${hostModuleNames ?? "?"} module name(s) in host servers resolve to declared entries, ` +
     `the dev-watch graph reaches GnauralCore's server module in ${hostGraphsReachingComponent ?? "?"} host(s); ` +
     `${contractRefCount ?? "?"} reference(s) into the component hold its contract, ${contractRepoEdges ?? "?"} repo-to-repo import edge(s) keep the layers ` +

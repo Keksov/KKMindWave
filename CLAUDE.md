@@ -121,7 +121,8 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   loopback guards (`server/loopback.ts`; `GnauralCore/server/fs-browser-server.ts` re-exports them for
   its test, the host imports them from HostKitCore). Since GCY4.4 a host reads its environment with
   `readHostEnv` (`server/host-env.ts`, GCY-D38): neutral `HK_*` names (`HK_RUNTIME_DIR`, `HK_WRITE_FENCE`,
-  `HK_DEV`, `HK_IDLE_TIMEOUT_SEC`; uitest's `HK_UITEST_PORT`/`HK_SANDBOX_DIR` through
+  `HK_DEV`, `HK_IDLE_TIMEOUT_SEC`; uitest's `HK_UITEST_PORT`/`HK_SANDBOX_DIR` and, since GCY5.1, the
+  sandbox's host `HK_UITEST_HOST` (GCY-D31: a `hosts.json` id, default `mindwave`; `uitest/src/hosts.ts`) through
   `MindWaveCore/uitest/src/uitest-env.ts`), an empty value counts as unset; MindWave's old `MW_*` names
   are read as fallbacks until phase 6, each hit printing one `[host-env]` line (`MW_UI_ONLY` stays — it
   is BodyMonitor's). Since GCY3.6 the `/api` 404 tail
