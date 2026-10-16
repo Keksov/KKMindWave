@@ -58,7 +58,18 @@ each of those is its **own** git repo, on `main` — except `SpectrumCore`, whos
   SharedPasCore file in a host (AGENTS.md, «Component contract»). The listed exception is
   `MindWaveCore/uitest` — it runs under node, which resolves no `paths`, so its few imports and reads of
   GnauralCore files stay relative (the list, with reasons: `CONTRACT` in `validate-qa.js`; a stale entry
-  reddens; history: `relocation-map.md`).
+  reddens; history: `relocation-map.md`). Since GCY4.3 (GCY-D22) the component's view keys (its
+  localStorage) are named by the HOST: the host passes the shell's naming function,
+  `createGnauralPlugin({ ws, hostKey })` (`hostKey` from `@hostkit/app/host-keys` — the ONE prefix of
+  `configureHostKeys`, the same as the panel framework's and the language key's), and every name is built
+  by `GnauralCore/ui/view-keys.ts` (`viewKey(name)` for the names listed in `VIEW_KEY_NAMES`,
+  `scheduleViewKey`, `undoJournalViewKey`) at the moment of use, never on import — Quasar evaluates every
+  boot file's graph before the first boot function. MindWave's keys stay `mindwave-…` byte for byte;
+  Gnauralcity writes `gnauralcity-…`. One deliberate exception, `gnaural-track-editor-target`, keeps its
+  name in every host. A new view key goes into `VIEW_KEY_NAMES`; the lock `ui/view-keys.test.ts` holds
+  MindWave's list (taken from GnauralCore 4bb93a2), the other prefix, the absence of literal keys and of
+  names asked for on import. `mindwave_color`/`mindwave_cyclic`/`mindwave_hidden` inside `.gnaural` files
+  are the file format, not view keys.
 - `SharedPasCore` — shared Pascal units and the TS that is genuinely shared (`ts/json-line.ts`,
   `ts/sensor-events.ts`, `ts/log-chart.ts`; imported by relative path). Since GCY3.1 (GCY-D23) the
   browser↔server protocol lives with its owners — `GnauralCore/ui/protocol/` (audio, schedule, editor,
