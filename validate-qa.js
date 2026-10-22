@@ -50,16 +50,30 @@ if (!existsSync(knowledgePath)) {
 } else {
   const lines = (await Bun.file(knowledgePath).text()).split(/\r?\n/);
   let current = null;
+  // The guard line may wrap: its continuation lines are indented under the list item. `guardText`
+  // keeps all of it — the T-ids it names can sit on any line (QA-I49 names five over nine lines).
+  let inGuard = false;
   for (const line of lines) {
     const head = /^###\s+(QA-I\d{2,})\b/.exec(line);
     if (head) {
       current = head[1];
       if (invariants.has(current)) errors.push(`qa-knowledge.md: duplicate invariant ${current}`);
-      invariants.set(current, { guard: null });
+      invariants.set(current, { guard: null, guardText: "" });
+      inGuard = false;
       continue;
     }
     const guard = /^-\s+\*\*Стережёт:\*\*\s*(.+?)\s*$/.exec(line);
-    if (guard && current) invariants.get(current).guard = guard[1];
+    if (guard && current) {
+      invariants.get(current).guard = guard[1];
+      invariants.get(current).guardText = guard[1];
+      inGuard = true;
+      continue;
+    }
+    if (inGuard && current && /^\s{2,}\S/.test(line)) {
+      invariants.get(current).guardText += ` ${line.trim()}`;
+      continue;
+    }
+    inGuard = false;
   }
   for (const [id, inv] of invariants) {
     // An invariant with no guard line at all is an oversight; "нет замка" is a legal, explicit state.
@@ -104,6 +118,45 @@ if (testsDoc) {
       }
     } else if (typeof t.corpusUnsafeReason === "string") {
       errors.push(`${t.id}: corpusUnsafeReason without corpusSafe:false`);
+    }
+  }
+}
+
+// --- the prose guard line agrees with the catalogue -------------------------------------------
+// 2026-10-22: the «**Стережёт:**» line of an invariant is what a session reads to decide what still
+// needs a lock — and three of them lied in the safe-looking direction: QA-I14 said «нет замка» while
+// T-11 and T-15 had guarded it since August, QA-I01 the same with T-04, and a /qa status report
+// built on those lines sent the owner after locks that existed. The catalogue (`guards`) is the
+// truth of what runs; the prose may describe it in its own words, but may not contradict it:
+//   * «нет замка» while an enabled test guards the invariant — the prose is stale;
+//   * a lock claimed while NO enabled test guards it — the prose promises a lock nothing runs;
+//   * a T-id the catalogue does not know — a dangling reference. A removed test is still KNOWN:
+//     naming a former lock as history is legitimate (QA-I49 names T-104, `state: removed`).
+// Not enforced: a guarding test the prose does not name (26 invariants on 2026-10-22) — the line is a
+// description, not a second copy of the catalogue.
+if (testsDoc) {
+  const enabledGuards = new Map();
+  for (const t of testsDoc.tests ?? []) {
+    if (t.state !== "enabled") continue;
+    for (const g of t.guards ?? []) {
+      if (!enabledGuards.has(g)) enabledGuards.set(g, []);
+      enabledGuards.get(g).push(t.id);
+    }
+  }
+  for (const [id, inv] of invariants) {
+    if (inv.guard === null) continue; // already reported above
+    const guardedBy = enabledGuards.get(id) ?? [];
+    const saysNoLock = /^нет замка/i.test(inv.guard);
+    if (saysNoLock && guardedBy.length > 0) {
+      errors.push(
+        `qa-knowledge.md: ${id} says «Стережёт: нет замка», but enabled ${guardedBy.join(", ")} guard it — name the lock in the prose`,
+      );
+    }
+    if (!saysNoLock && guardedBy.length === 0) {
+      errors.push(`qa-knowledge.md: ${id} claims a lock («${inv.guard.slice(0, 60)}»), but no enabled test guards it in tests.json`);
+    }
+    for (const named of new Set(inv.guardText.match(/\bT-\d{2,}\b/g) ?? [])) {
+      if (!testIds.has(named)) errors.push(`qa-knowledge.md: ${id} names ${named} in «Стережёт», which tests.json does not know`);
     }
   }
 }
