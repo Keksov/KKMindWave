@@ -35,6 +35,11 @@ for (const s of j.steps) {
   if (ids.has(s.id)) errors.push(`duplicate step id ${s.id}`);
   ids.add(s.id);
   if (!STATUSES.has(s.status)) errors.push(`${s.id}: bad status "${s.status}"`);
+  // Who writes the step (fix.md «Передача шага исполнителю», editor-tabs ET-D19). Absent = "opus";
+  // a misspelt value must not silently fall back to it.
+  if ("executor" in s && s.executor !== "opus" && s.executor !== "sonnet") {
+    errors.push(`${s.id}: bad executor "${s.executor}" (expected "opus" or "sonnet")`);
+  }
   for (const f of ["id", "phase", "title", "status", "dependsOn", "artifacts", "verify", "startedAt", "finishedAt", "blockedReason", "evidence"]) {
     if (!(f in s)) errors.push(`${s.id}: missing field ${f}`);
   }
