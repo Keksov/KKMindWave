@@ -1386,6 +1386,22 @@ const CONTRACT = {
       { file: "MindWaveCore/uitest/src/probe-schedule-refs-render.ts", target: "cli/build/x64", why: "uitest: where the built Gnaural.exe lies" },
       { file: "MindWaveCore/uitest/src/editor-commands-registry.ts", target: "ui/composables/editor-commands.ts", why: "uitest reads the command registry's source as data" },
       { file: "MindWaveCore/uitest/src/sandbox.ts", target: "examples", why: "uitest's sandbox seeds the module's example schedules" },
+      // pcm-viz PCV3.4–PCV3.6: these probes and their locks compute the expected numbers with the PRODUCTION model
+      // functions, not a copy of them (a reimplemented helper in a probe once gave two confident wrong diagnoses).
+      { file: "MindWaveCore/uitest/src/probe-pcv34-voice-levels.ts", target: "ui/composables/gtrack-model.ts", why: "uitest under node: the clip model's production functions (pcm-viz)" },
+      { file: "MindWaveCore/uitest/src/probe-pcv34-voice-levels.ts", target: "ui/composables/pcm-clip-events.ts", why: "uitest under node: the clip model's production functions (pcm-viz)" },
+      { file: "MindWaveCore/uitest/src/probe-pcv34-voice-levels.ts", target: "ui/composables/pcm-voice-levels.ts", why: "uitest under node: the clip model's production functions (pcm-viz)" },
+      { file: "MindWaveCore/uitest/src/scenario-pcv-voice-levels.ts", target: "ui/composables/gtrack-model.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-181)" },
+      { file: "MindWaveCore/uitest/src/scenario-pcv-voice-levels.ts", target: "ui/composables/pcm-clip-events.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-181)" },
+      { file: "MindWaveCore/uitest/src/scenario-pcv-voice-levels.ts", target: "ui/composables/pcm-voice-levels.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-181)" },
+      { file: "MindWaveCore/uitest/src/probe-pcv35-stereo-map.ts", target: "ui/composables/gtrack-model.ts", why: "uitest under node: the clip model's production functions (pcm-viz)" },
+      { file: "MindWaveCore/uitest/src/probe-pcv35-stereo-map.ts", target: "ui/composables/pcm-clip-events.ts", why: "uitest under node: the clip model's production functions (pcm-viz)" },
+      { file: "MindWaveCore/uitest/src/probe-pcv35-stereo-map.ts", target: "ui/composables/pcm-stereo-map.ts", why: "uitest under node: the clip model's production functions (pcm-viz)" },
+      { file: "MindWaveCore/uitest/src/probe-pcv35-stereo-map.ts", target: "ui/composables/pcm-timbre.ts", why: "uitest under node: the clip model's production functions (pcm-viz)" },
+      { file: "MindWaveCore/uitest/src/scenario-pcv-stereo-map.ts", target: "ui/composables/gtrack-model.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-182)" },
+      { file: "MindWaveCore/uitest/src/scenario-pcv-stereo-map.ts", target: "ui/composables/pcm-clip-events.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-182)" },
+      { file: "MindWaveCore/uitest/src/scenario-pcv-stereo-map.ts", target: "ui/composables/pcm-stereo-map.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-182)" },
+      { file: "MindWaveCore/uitest/src/scenario-pcv-stereo-map.ts", target: "ui/composables/pcm-timbre.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-182)" },
       // This validator reads the workspace by path — it is tooling, not a product.
       { file: "validate-qa.js", target: "server/gnaural-audio-locks.ts", why: "imports the audio-lock flag's name (NP-D34)" },
       { file: "validate-qa.js", target: "server/server-module.ts", why: "the file the dev-watch graph must reach (GCY4.1 e)" },
