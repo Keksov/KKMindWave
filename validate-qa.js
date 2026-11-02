@@ -195,6 +195,24 @@ if (testsDoc) {
       errors.push(`${t.id}: enabled ${t.kind} in no profile — it never runs (QS-D1)`);
     }
   }
+  // The third leg of QA-D2 ("`fast` covers every invariant") for invariants that HAVE a lock: the fix
+  // is one profile entry. Until 2026-11-03 this was only a note, and the note did what notes do — it
+  // stood for weeks naming QA-I86/I87/I88/I92, whose locks (T-155…T-161, editor-tabs ET5.2) went
+  // into `full` alone. Invariants with no enabled lock at all stay a note at the end: they need a
+  // lock, not a profile entry.
+  const fastIds = new Set(profiles.fast ?? []);
+  const locked = new Set();
+  const covered = new Set();
+  for (const t of testsDoc.tests ?? []) {
+    if (t.state !== "enabled") continue;
+    for (const g of t.guards ?? []) locked.add(g);
+    // Units ride verify in every repo, so they count as covered wherever they are.
+    if (fastIds.has(t.id) || t.kind === "unit") for (const g of t.guards ?? []) covered.add(g);
+  }
+  const outOfFast = [...invariants.keys()].filter((id) => locked.has(id) && !covered.has(id));
+  if (outOfFast.length) {
+    errors.push(`QA-D2: ${outOfFast.join(", ")} — locked, but no lock in "fast" and no unit; add the cheapest one to profiles.fast`);
+  }
 }
 
 // --- units must be executed by SOMETHING (F-0059, 2026-09-06) ----------------------------------
@@ -2014,21 +2032,18 @@ console.log(
     `all refs resolve; ` +
     `${openLocks} finding(s) awaiting a fix.`,
 );
-// The third leg of QA-D2 ("`fast` covers every invariant") is REPORTED, not enforced: four
-// invariants are legitimately uncovered today (two have no lock since July, QA-I49 has none by
-// decision, QA-I17's lock is not in the catalogue), so an error here would fail every run and be
-// muted within a week. A number that moves is the useful form: it should go DOWN, never up.
+// QA-D2 for invariants with NO enabled lock is REPORTED, not enforced (a locked one outside `fast` is
+// an error, in the profiles section): an invariant may legitimately wait for its lock (QA-I49 has
+// none by decision; a fresh one is written «нет замка» until its plan's lock step), so an error here
+// would fail every run and be muted within a week. The number should go DOWN, never up.
 if (testsDoc) {
-  const fastIds = new Set(testsDoc.profiles?.fast ?? []);
-  const covered = new Set();
+  const locked = new Set();
   for (const t of testsDoc.tests ?? []) {
-    if (t.state !== "enabled") continue;
-    // Units ride verify in every repo, so they count as covered wherever they are.
-    if (fastIds.has(t.id) || t.kind === "unit") for (const g of t.guards ?? []) covered.add(g);
+    if (t.state === "enabled") for (const g of t.guards ?? []) locked.add(g);
   }
-  const uncovered = [...invariants.keys()].filter((id) => !covered.has(id));
-  if (uncovered.length) {
-    console.log(`NOTE (QA-D2): ${uncovered.length} invariant(s) not covered by "fast" or a unit — ${uncovered.join(", ")}`);
+  const lockless = [...invariants.keys()].filter((id) => !locked.has(id));
+  if (lockless.length) {
+    console.log(`NOTE (QA-D2): ${lockless.length} invariant(s) have no enabled lock — ${lockless.join(", ")}`);
   }
 }
 // GCY4.2: what the contract lock does not hold yet — hosts importing BodyMonitorCore and HostKitCore/server by
