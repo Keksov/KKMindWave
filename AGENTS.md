@@ -456,12 +456,19 @@ exceptions above is a mistake. Background:
 
 ## Pascal Files (.pas)
 
-Use FreePascal compilation binary c:\projects\fpc-trunk\compiler\utils\fpc.exe
-Use environment variable FPC_CFG=c:\projects\MindWave\pas\fpc-build\fpc-trunk-x64.cfg for compilation
+The compiler is the workspace toolchain `VendorsCore\fpc\fpc-main\bin\x86_64-win64\fpc.exe` (FPC 3.3.1
+from `main`; revision and release tag — `VendorsCore/fpc/README.md`, «Current staged toolchain»). Build
+only through the product's own entry point — `GnauralCore/cli/build_x64.bat`,
+`BodyMonitorCore/cli/build_x64.bat`, `SpectrumCore/cli/build_x64.bat` and `SpectrumCore/scripts/build_*_x64.bat`,
+`GnauralCore/examples/*/build.bat` — each runs `fpc -n @fpc-x64.cfg` with the config next to it (`-n`: no
+global `fpc.cfg`, no `FPC_CFG`). Target platform x64 (`-Twin64 -Px86_64`). The old standalone
+`c:\projects\fpc-trunk` install is NOT the workspace compiler; a toolchain upgrade is plan
+[fpc-upgrade](MindWaveCore/docs/fpc-upgrade/fpc-upgrade-plan.md) — the toolchain is replaced as a whole,
+stale `.ppu` are cleaned and the SpectrumCore goldens re-measured.
 
-Target platform x64
-
-When working with Pascal files (.pas and .pp), you **must** analyze and follow the conventions specified in `PASCAL_CONVENTIONS.md`. 
+When working with Pascal files (.pas and .pp), you **must** analyze and follow the conventions specified in `PASCAL_CONVENTIONS.md`.
+(2026-11-21: no repo of the workspace contains `PASCAL_CONVENTIONS.md` — copies exist only in old backups
+outside it; until the owner decides, follow the conventions of the surrounding code.) 
 
 **Before making any changes to Pascal files:**
 1. Read `PASCAL_CONVENTIONS.md`
