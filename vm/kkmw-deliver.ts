@@ -95,7 +95,8 @@ export const deliverRepo = (aRepo: RepoSpec, aStage: string): Delivered => {
 in=~/${inbox}; dst=~/${aRepo.remoteDir}
 if [ -d "$dst/.git" ]; then
   git -C "$dst" fetch -q "$in/repo.bundle" "${branch}:refs/remotes/delivery/${branch}"
-  git -C "$dst" checkout -q -B "${branch}" "refs/remotes/delivery/${branch}"
+  # -f: наложенные прошлой доставкой правки рабочего дерева — не повод отказать; они придут снова из tar.
+  git -C "$dst" checkout -q -f -B "${branch}" "refs/remotes/delivery/${branch}"
   git -C "$dst" reset -q --hard "refs/remotes/delivery/${branch}"
   # Неотслеживаемое прошлой доставки (файл git add -N, убранный локально) уходит; игнорируемое (сборки, вложенные
   # продуктовые репо в корне) clean без -x не трогает.
