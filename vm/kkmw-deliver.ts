@@ -82,10 +82,14 @@ export const deliverRepo = (aRepo: RepoSpec, aStage: string): Delivered => {
   writeFileSync(join(stage, "sha256.lst"), present.map((e) => `${sha256(join(aRepo.dir, e.path))}  ${e.path}`).join("\n") + "\n")
   writeFileSync(join(stage, "exec.lst"), present.filter((e) => e.mode === "100755").map((e) => e.path).join("\n") + "\n")
   writeFileSync(join(stage, "missing.lst"), missing.map((e) => e.path).join("\n") + "\n")
+  // Новые файлы шага (`git add -N` или уже в индексе, но не в HEAD): в бандле их нет — на ВМ они тоже помечаются
+  // `git add -N`, иначе числились бы неотслеживаемыми.
+  const inHead = new Set(git(aRepo.dir, ["ls-tree", "-r", "-z", "--name-only", "HEAD"]).split("\0").filter(Boolean))
+  writeFileSync(join(stage, "added.lst"), present.filter((e) => !inHead.has(e.path)).map((e) => e.path).join("\n") + "\n")
 
   const inbox = `${REMOTE_INBOX}/${aRepo.name}`
   remoteSh("inbox", `set -e; rm -rf ~/${inbox}; mkdir -p ~/${inbox}`)
-  for (const f of ["repo.bundle", "tree.tar", "sha256.lst", "exec.lst", "missing.lst"]) push(join(stage, f), `${inbox}/${f}`)
+  for (const f of ["repo.bundle", "tree.tar", "sha256.lst", "exec.lst", "missing.lst", "added.lst"]) push(join(stage, f), `${inbox}/${f}`)
 
   const out = remoteSh(`apply ${aRepo.name}`, `set -euo pipefail
 in=~/${inbox}; dst=~/${aRepo.remoteDir}
@@ -93,6 +97,9 @@ if [ -d "$dst/.git" ]; then
   git -C "$dst" fetch -q "$in/repo.bundle" "${branch}:refs/remotes/delivery/${branch}"
   git -C "$dst" checkout -q -B "${branch}" "refs/remotes/delivery/${branch}"
   git -C "$dst" reset -q --hard "refs/remotes/delivery/${branch}"
+  # Неотслеживаемое прошлой доставки (файл git add -N, убранный локально) уходит; игнорируемое (сборки, вложенные
+  # продуктовые репо в корне) clean без -x не трогает.
+  git -C "$dst" clean -fdq
 else
   mkdir -p "$(dirname "$dst")"
   git clone -q -b "${branch}" "$in/repo.bundle" "$dst"
@@ -104,6 +111,7 @@ tar -xf "$in/tree.tar" -C "$dst"
 # Права — по индексу: 100755 → +x, остальное отслеживаемое — 0644.
 git -C "$dst" ls-files -z | (cd "$dst" && xargs -0 -r chmod 0644 --)
 while IFS= read -r p; do [ -n "$p" ] && chmod 0755 -- "$dst/$p"; done < "$in/exec.lst"
+while IFS= read -r p; do [ -n "$p" ] && git -C "$dst" add -N -- "$p"; done < "$in/added.lst"
 (cd "$dst" && sha256sum --quiet -c "$in/sha256.lst") && echo "SHA_OK $(wc -l < "$in/sha256.lst")"
 echo "HEAD $(git -C "$dst" rev-parse HEAD)"
 echo "BRANCH $(git -C "$dst" branch --show-current)"
