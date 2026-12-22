@@ -208,6 +208,22 @@ Passing no arguments is equally safe (`@blur="commitForm"`), because a stale clo
 same function, which reads current reactive state. What must never travel into such a handler is an
 **object that can be swapped out underneath it**.
 
+## Сроки ожидания: пока нет процессора, время не идёт
+
+Слова владельца (F-0151, план `MindWaveCore/docs/load-aware-deadlines/`): «таймауты должны быть "умными" и
+учитывать текущую загрузку системы». Срок, по которому код решает «тот, кого жду, умер или завис» (гасит процесс,
+рвёт канал, отказывает человеку), заводится только на терпеливых часах. Число срока обычное — меняется ход времени:
+
+- сервер ждёт процесс — `startProcessDeadline` / `exitedWithin` (`HostKitCore/server/process-deadline.ts`); процесс
+  сам ждёт устройство — с `deviceProcessStarved`;
+- страница ждёт сервер — `startPatientTimer`, `settledWithin`, `patientNow` (`HostKitCore/ui/app/patient-timer.ts`);
+- Pascal — `TPatientDeadline` (`SharedPasCore/PatientDeadline.pas`).
+
+Обычными часами остаются задержки и паузы, которые никого не судят (дребезг, период опроса, показ подсказки). Все сроки
+с видом и причиной — в описи `load-aware-deadlines-inventory.md`; новый срок дописывается туда, не описанные показывает
+`bash find-deadlines.sh --check` рядом с ней. В тесте на такой срок время ускоряет `installFastClock`
+(`HostKitCore/ui/app/fast-clock.testing.ts`), а не настоящие часы: замок на них под чужой нагрузкой краснеет сам.
+
 ## QA contour (tests, findings, knowledge)
 
 Everything QA lives in `MindWaveCore/docs/qa/`: `qa-knowledge.md` (invariants — what the program
@@ -364,7 +380,8 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    объяснением, в `GnauralCore` и в `MindWaveCore/server`. Машина без сборки (бутстрап с
    `--skip-build`; воркер бутстрап не строит вовсе) пропускает их только явно — `GNAURAL_EXE_LOCKS=skip`,
    `SPECTRUMCORE_WORKER_LOCKS=skip` (другое значение — тоже красное), и это видно строкой «…ПРОПУЩЕНЫ
-   по …=skip» в stderr на каждый файл. Устройство — `GnauralCore/server/gnaural-exe-locks.ts`.
+   по …=skip» в stderr на каждый файл. Устройство — `GnauralCore/server/gnaural-exe-locks.ts`. То же у
+   `BodyMonitor.exe` — `BODYMONITOR_EXE_LOCKS=skip` (`MindWaveCore/server/bodymonitor-patience.test.ts`).
 7. **Приёмочная проба фичи — это будущий тест: дай ей id в тот же день.** Всё, что проверяет
    поведение, обязанное держаться и дальше (`probe-*.ts` из врат шага), заносится в `tests.json` и
    в профиль; одноразовая диагностическая проба (примерка кандидатов правки, разбор одной находки)

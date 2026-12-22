@@ -139,6 +139,11 @@ HostKitCore):
   LRL-D11): a loop that stood for over 1 s leaves one line — was the main thread computing or waiting — in
   `loop-stall.log` of the host's `diagnosticsDir` (a required setting, each host's own `server/var`). Look there first
   when all requests hang at once (F-0149).
+- Load-aware deadlines (LAD-D1, D8; the rule — AGENTS.md «Сроки ожидания»): once a second the server checks whether
+  any core was idle (`server/cpu-idle-watch.ts`) and, when none was, publishes `ui_cpu_busy` on the `"ui"` topic; the
+  ws transport feeds it to the page's patient timers (`ui/app/patient-timer.ts`). A wait for a process asks instead
+  whether its threads are queued for a CPU (`server/process-cpu-wait.ts`). `restart-bun` starts the new server only
+  after the old PID is gone (`server/restart-after-exit.ts`).
 - The `/api` 404 tail (`{"error":"API route not found"}` — the GnauralCore client reads it as "server of an
   older build") is the skeleton's: `createHostFetch` answers it after ALL modules returned `null`; a module
   never answers a foreign `/api` path.
