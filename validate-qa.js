@@ -809,8 +809,8 @@ if (hosts !== null) {
 //
 // Covered roots are DERIVED from the steps: `bun test` with no path covers the step's whole cwd,
 // `bun test a b` covers those subtrees, and `bun run test` is resolved through that package.json's
-// own script (MindWaveCore/server: `./bun.exe test`; GnauralCore since GCY3.2: `"$npm_execpath" test ui
-// server`). WHAT THIS DOES NOT SEE, so nobody trusts it further than it reaches (reviewed
+// own script (MindWaveCore/server: `./bun.exe test`; HostKitCore: `"$npm_execpath" test`; GnauralCore since
+// GCY3.2: `"$npm_execpath" test ui server`). WHAT THIS DOES NOT SEE, so nobody trusts it further than it reaches (reviewed
 // 2026-09-20; none of these is true of the workspace today, each is a latent hole):
 //   * bun's path filter is a SUBSTRING match, not a subtree — `bun test ui` also runs
 //     `tools/guitar.test.ts`. Coverage here is the narrower reading, so the error is loud, never
@@ -969,7 +969,7 @@ if (runnerSteps) {
     .filter((s) => (stepPaths.get(s) ?? null)?.length === 0)
     .map((s) => resolve(s.cwd));
   // A prescription names no directory of its own, so it is read against every wide root — and since
-  // GCY1.3 two repos share a top-level name: HostKitCore/ui (wide: `bun test` with no path) and
+  // GCY1.3 two repos share a top-level name: HostKitCore/ui (wide: its `test` script has no path) and
   // GnauralCore/ui (its step's own path, `bun test ui server` — since GCY3.2 inside the repo's `test`
   // script, read the same way). Read against HostKitCore, GnauralCore's
   // own command — written in both rule files — would be flagged as narrowing HostKitCore. The TEXT

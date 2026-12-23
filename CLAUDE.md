@@ -126,7 +126,7 @@ no prefix, no `*`, so a deep path by name resolves in neither. Change `hostUi`, 
 entry, then run `bun ../../HostKitCore/ui/factory/write-host-tsconfig.ts .` in EVERY host's `ui/`;
 `validate-qa.js` reddens while one is stale.
 
-**Server** (`server/`, GCY-D29; type-checked in `MindWaveCore/server`'s program, tested by `bun test` in
+**Server** (`server/`, GCY-D29; type-checked in `MindWaveCore/server`'s program, tested by `bun run test` in
 HostKitCore):
 - `startHostServer` (`server/start.ts`): `Bun.serve` on 127.0.0.1, static files, the `/ws/ui` upgrade + topic
   `"ui"`, the `bun-actions` admin endpoints with the host's own actions, and the shutdown chain
@@ -228,7 +228,8 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
   `HostKitCore/` или `Gnauralcity/` (GCY-D19: правка компонента или оболочки проверяется сборкой всех хостов
   реестра; ночью — шаги `gnauralcity-ui-*`). Своих тестов у Gnauralcity нет; его `server/` типизируется в
   программе `MindWaveCore/server` (ниже).
-- `HostKitCore` — **`bun test` без пути** — для шагов, трогающих `MindWaveCore/ui/src/` или `HostKitCore/`.
+- `HostKitCore` — **`bun run test` без пути** — для шагов, трогающих `MindWaveCore/ui/src/` или `HostKitCore/`.
+  Только скриптом (корневой `package.json`): он выставляет `NO_PROXY` ДО старта процесса, F-0012.
   Путь в этой команде не пишем (F-0065, AGENTS.md п. 6); расхождение красит `validate-qa.js`.
 - `MindWaveCore/server` — `bun run test` (замки хоста — AGENTS.md п. 6; счётчик тестов здесь не пишем — он
   стареет молча, дважды уже стоял неверным, а актуальный печатает сам прогон). Только скриптом: он

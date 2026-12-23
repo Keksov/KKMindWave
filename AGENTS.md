@@ -297,8 +297,9 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    `[ui:ws]` от модуля, ЭЭГ-режимы у хоста, порядок `open` и сборка модулей в `server.ts`); ЭЭГ-старт,
    отмена звука и временный файл реплея (`audio-start-cancel`, `replay-temp-cleanup`) идут через
    настоящий каркас с ws-частью модуля; заявки каркаса — в `HostKitCore` (`server/start.test.ts`).
-   С 2026-08-14 в verify входит и UI-набор оболочки — теперь это **`HostKitCore` → `bun test` без
-   пути** (весь репо — оболочка `ui/` с panel и tooltip, фабрика хоста, каркас `server/`; набор `MindWaveCore/ui`
+   С 2026-08-14 в verify входит и UI-набор оболочки — теперь это **`HostKitCore` → `bun run test` без
+   пути** (тоже скриптом, с `NO_PROXY`: `server/admin-restart.test.ts` ходит на loopback; слово владельца
+   2026-12-23; весь репо — оболочка `ui/` с panel и tooltip, фабрика хоста, каркас `server/`; набор `MindWaveCore/ui`
    переехал туда со своим кодом — слово владельца 2026-10-08 «Набор едет с тестами»). Обязателен
    для каждого шага, трогающего `MindWaveCore/ui/src/` или `HostKitCore/` (заведён ради
    panel-layout-tree, PL-D9; порог опущен с `ui/src/components/panel/` 2026-09-16 — папка в условии
@@ -336,7 +337,7 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    владельца 2026-09-22: «Согласен с твоими предложениями» — это и есть отдельное слово, которого
    требует п. 6 для изъятия набора). Правка только интерфейса модуля (`GnauralCore/ui`,
    `MindWaveCore/ui/src`, `HostKitCore/ui`) → тесты тронутых файлов, у модуля (`GnauralCore`) —
-   `bun test ui`, у хоста и оболочки — `bun test` без пути в `HostKitCore`,
+   `bun test ui`, у хоста и оболочки — `bun run test` без пути в `HostKitCore`,
    `bun run typecheck` и `bun run build` хоста, и живая проба, если шаг её заводит или она читает
    тронутое. **Вместе с `bun run typecheck` хоста всегда — и `bun run typecheck` в
    `MindWaveCore/server`** (~3–4 с, звука нет; QF14, слово владельца 2026-10-07 «Да: server typecheck
