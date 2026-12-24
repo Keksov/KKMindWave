@@ -9,7 +9,7 @@ per-file state.
 Binding rules (current AND future subsystems):
 
 - New per-file state = a **project section** (one subsystem = one section, opaque JSON). Client:
-  `readProjectSectionFor` / `writeProjectSectionFor` from `GnauralCore/ui/composables/use-project.ts`
+  `followProjectSection` / `writeProjectSectionFor` from `GnauralCore/ui/composables/use-project.ts`
   (debounce + flush-on-switch/unload are built in). Server: the `projectStore` singleton. By these
   paths only INSIDE GnauralCore. A HOST's section (owner 2026-10-16) is named `<host key prefix><name>`
   — the prefix of its view keys (`mindwave-…`, `gnauralcity-…`) — and goes through a NEW entry of the
