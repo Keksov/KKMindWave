@@ -41,7 +41,7 @@ flag, a publish function for the `"ui"` topic and, optionally, `settings` — a 
 migrated (MindWave, GCY-D24; without it the module keeps its own in `<runtime>/var/gnaural-settings.json`).
 It returns a HostKitCore module:
 - `fetch` — `/api/audio/*`, `/api/project-settings`, `/api/new-project-defaults`, `/api/projects*`,
-  `/api/ui-diag` (`server/server-routes.ts`), `/api/fs/info`; `dispose` — the engine, the schedule watcher,
+  `/api/ui-diag` (the table `server/server-routes.ts`, handlers by topic in `server/routes/`), `/api/fs/info`; `dispose` — the engine, the schedule watcher,
   the file-browse server;
 - `ws` (`server/server-ws.ts`, `createGnauralWsHandler`) — CLAIMS the valid audio commands of the component
   and valid `spectrogram:*` by shape (`isGnauralWsMessage`, not by the `audio_` prefix), sends `audio_status`
