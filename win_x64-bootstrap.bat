@@ -94,7 +94,7 @@ rem GCY5.3 (GCY-D32, GCY-D37): the hosts are read from the registry hosts.json, 
 rem file -- a host added there is installed, gets its AppCore launcher and its spectrum worker here with
 rem no edit of the bootstrap. Registry order is install order: MindWave is first, so its bun.exe is the
 rem one the next hosts copy (init-host.bat takes a neighbour's) and the one the component installs below
-rem use -- one Bun version per workspace.
+rem use -- one Bun version per workspace, pinned in the root file bun-version (LMX-D9).
 rem (drop an inherited pwsh7 PSModulePath: it breaks module autoload in the powershell 5.1 calls below)
 set "PSModulePath="
 call :read_hosts

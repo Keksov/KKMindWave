@@ -167,8 +167,9 @@ HostKitCore):
   file, by Bun's rule (re-read on every scan; that tsconfig is a leaf of the graph, a hit in `node_modules` is
   dropped). Under it `HK_DEV_WATCHER=1` and `restart-bun` is blocked.
 
-**Scripts**: the host installation `scripts/init-host.bat <host server dir>` (bun.exe: the host's own, else a
-neighbour host's copy — one Bun version per workspace — else a download; then `bun install` in server and
+**Scripts**: the host installation `scripts/init-host.bat <host server dir>` (bun.exe of the
+version pinned in the root file `bun-version` (LMX-D9): the host's own, else a neighbour host's copy, else a
+download; a bun.exe of another version is replaced; then `bun install` in server and
 ui; `HK_DRY_RUN=1` only prints the paths; `MindWaveCore/server/init-dev.bat` is a thin wrapper, the bootstrap
 calls `init-host.bat` for every host of `hosts.json`) and the AppCore sync `scripts/sync-appcore-launcher.ps1
 -ServerDir <host server dir> [-MissingOnly]` (MindWave's `server/sync-appcore-launcher.ps1` wraps it; the
