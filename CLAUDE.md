@@ -176,6 +176,8 @@ calls `init-host.bat` for every host of `hosts.json`), its Linux x86_64 / macOS 
 whose `platforms` in `hosts.json` name the platform; the pinned Bun comes from `scripts/run-with-bun.sh`) and the AppCore sync `scripts/sync-appcore-launcher.ps1
 -ServerDir <host server dir> [-MissingOnly]` (MindWave's `server/sync-appcore-launcher.ps1` wraps it; the
 bootstrap passes `-MissingOnly`); samples of a host's `templates/app.cfg` and `templates/AppCore.ini`.
+A host's `package.json` scripts (LMX-D24, held by `validate-qa.js`): `server/` runs the host's OWN Bun as `./bun` (never
+`./bun.exe`), `typecheck` there and in `ui/` goes by `"$npm_execpath"`, the Bun that called it; no bare `bun`.
 
 ### The hosts
 

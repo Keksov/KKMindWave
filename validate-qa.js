@@ -435,6 +435,51 @@ if (hosts !== null && runnerSteps) {
   }
 }
 
+// linux-macos LMX2.5 (LMX-D24): a host's server scripts call the host's OWN Bun, spelled ./bun — on Windows Bun's
+// shell finds server\bun.exe by it, on Linux and macOS it is server/bun. Not ./bun.exe: no such file outside Windows.
+// Not $npm_execpath: Bun keeps an inherited value, so a host started from another program's bun script would run
+// on that program's Bun instead of the pinned one (LMX-D9); a bare bun is the PATH one for the same loss.
+// The one exception is `typecheck`: it is a check, not a launch, and it is run where the host is NOT installed and has no
+// Bun of its own (MindWave's program on Linux) — so it goes by $npm_execpath, the Bun that called it, like the tests of
+// HostKitCore and GnauralCore; tsc is the pinned one whichever Bun runs it.
+// A host's ui/ scripts never start with a bare `bun` either: the installation puts no Bun into PATH (found on the VM: 127).
+for (const h of hosts ?? []) {
+  const uiPkg = join(h.uiAbs, "package.json");
+  if (!existsSync(uiPkg)) continue; // reported by the type-coverage check
+  try {
+    for (const [name, script] of Object.entries(JSON.parse(readFileSync(uiPkg, "utf8")).scripts ?? {})) {
+      if (String(script).split("&&").some((x) => /^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*bun(?:\.exe)?\s/.test(x))) {
+        errors.push(`${h.uiDir}/package.json: script "${name}" calls a bare bun, which PATH need not have — "$npm_execpath" is the Bun that called it (LMX-D24)`);
+      }
+    }
+  } catch (e) {
+    errors.push(`${h.uiDir}/package.json: unreadable — ${e.message} (LMX-D24)`);
+  }
+}
+for (const h of hosts ?? []) {
+  const pkgPath = join(h.serverAbs, "package.json");
+  const who = `${h.serverDir}/package.json`;
+  let scripts;
+  try {
+    scripts = JSON.parse(readFileSync(pkgPath, "utf8")).scripts ?? {};
+  } catch (e) {
+    errors.push(`${who}: unreadable — ${e.message} (LMX-D24)`);
+    continue;
+  }
+  for (const name of ["start", "dev"]) {
+    if (typeof scripts[name] !== "string") errors.push(`${who}: no script "${name}" — AppCore starts the host by it (LMX-D24)`);
+  }
+  for (const [name, script] of Object.entries(scripts)) {
+    for (const segment of String(script).split("&&")) {
+      const command = segment.trim().split(/\s+/).find((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) ?? "";
+      const wanted = name === "typecheck" ? '"$npm_execpath"' : "./bun";
+      if (command !== wanted) {
+        errors.push(`${who}: script "${name}" runs ${command || "nothing"} — it must run ${wanted}${name === "typecheck" ? ", the Bun that called it" : ", the host's own Bun"} (LMX-D24)`);
+      }
+    }
+  }
+}
+
 // --- the host of each test, and its corpus (GCY5.1, GCY-D31) ---------------------------------------------
 // uitest runs a test against ONE host of the registry: the runner (uitest/src/corpus-runner.ts) hands the
 // test's `host` to the child as HK_UITEST_HOST, and the sandbox raises that host's server, its trail and its
@@ -817,7 +862,7 @@ if (hosts !== null) {
 //
 // Covered roots are DERIVED from the steps: `bun test` with no path covers the step's whole cwd,
 // `bun test a b` covers those subtrees, and `bun run test` is resolved through that package.json's
-// own script (MindWaveCore/server: `./bun.exe test`; HostKitCore: `"$npm_execpath" test`; GnauralCore since
+// own script (MindWaveCore/server: `./bun test`; HostKitCore: `"$npm_execpath" test`; GnauralCore since
 // GCY3.2: `"$npm_execpath" test ui server`). WHAT THIS DOES NOT SEE, so nobody trusts it further than it reaches (reviewed
 // 2026-09-20; none of these is true of the workspace today, each is a latent hole):
 //   * bun's path filter is a SUBSTRING match, not a subtree — `bun test ui` also runs
@@ -858,7 +903,7 @@ if (runnerSteps) {
     // A chained script is cut at the `&&`: only the segment that IS the bun run counts. A segment
     // that changes directory moves the run somewhere this check cannot follow, so refuse to claim
     // coverage rather than claim the whole package (that would be a silent false green).
-    // The runner is a bun executable by name (`bun`, `./bun.exe` — a host's own) or `$npm_execpath`,
+    // The runner is a bun executable by name (`bun`, `./bun` — a host's own) or `$npm_execpath`,
     // the Bun that called `bun run` (GCY3.2, GCY-D28: a component has no bun.exe of its own, and a bare
     // `bun` in a script is the PATH one even when the caller chose the workspace's). Anything else is
     // no bun run this check can read — no coverage, so loud.
@@ -1143,17 +1188,17 @@ if (runnerSteps && scannedTestFiles) {
     return scriptsCache.get(aPkgDir);
   };
   // The tsconfig files a package script type-checks: each `&&` segment whose COMMAND is the checker,
-  // following `bun run <other script>`. The command is the first word after `KEY=val` prefixes, never
+  // following `bun run <other script>` (also spelled `"$npm_execpath" run`, the Bun that called — LMX-D24). The command is the first word after `KEY=val` prefixes, never
   // a word further on (R2-1 of the QF5 review: `echo vue-tsc --noEmit -p tsconfig.test.json` passed for
   // a check). It counts in two forms: the bare name, when the package has it installed (`bun run` puts
   // its node_modules/.bin first), and an interpreter running the checker by path from an install
-  // (`./bun.exe ../ui/node_modules/typescript/bin/tsc` — the server's form, F-0089). A checker run
+  // (`"$npm_execpath" ../ui/node_modules/typescript/bin/tsc` — the server's form, F-0089). A checker run
   // through bunx / `bun x` / npx is a download, not the pinned install — refused, never counted: that
   // is how the server's check came to run TypeScript 7. Anything that could swallow an exit code
   // (`;`, `||`, a pipe) is refused, not interpreted — a pass whose failure cannot fail the script is no
   // pass.
-  const BUN = /^(?:\S*[\\/])?bun(?:\.exe)?$/;
-  const INTERPRETER = /^(?:\S*[\\/])?(?:bun|node)(?:\.exe)?$/;
+  const BUN = /^(?:(?:\S*[\\/])?bun(?:\.exe)?|"\$npm_execpath")$/;
+  const INTERPRETER = /^(?:(?:\S*[\\/])?(?:bun|node)(?:\.exe)?|"\$npm_execpath")$/;
   const CHECKER = /^(?:vue-tsc|tsc)$/;
   const CHECKER_PATH = /(?:^|[\\/])(?:vue-tsc|tsc)(?:\.c?js)?$/;
   const FETCHER = /^(?:\S*[\\/])?(?:bunx|npx|pnpx)(?:\.exe|\.cmd)?$/;
