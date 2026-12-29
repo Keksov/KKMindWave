@@ -826,10 +826,10 @@ const isTestFile = (f) => /(?:\.|_)(?:test|spec)\.(?:js|jsx|ts|tsx|mjs|cjs)$/.te
 // Every matched test file with its absolute path — the type-coverage check below asks its own
 // question of the same list instead of walking the repos a second time.
 const scannedTestPaths = [];
-// …and, from the same walk, every TypeScript file under a repo's top-level `server/` — production and
+// …and, from the same walk, every TypeScript file under a repo's top-level `server/` or `scripts/` — production and
 // tests alike: the code bun runs as the server, which the type-coverage check holds too (F-0089).
 const scannedServerPaths = [];
-const isServerTs = (rel) => /^server\/.+\.[cm]?tsx?$/.test(rel);
+const isServerTs = (rel) => /^(?:server|scripts)\/.+\.[cm]?tsx?$/.test(rel);
 if (runnerSteps) {
   const argPaths = (args) => args.filter((a) => a.length > 0 && !a.startsWith("-"));
   const bunTestPaths = (step) => {
