@@ -21,8 +21,10 @@ export const VM_UUID = "2fbf8bbb-a943-4f35-8659-1818653c8d5f"
 export const VM_NAME = "kkmw-ubuntu"
 export const SSH_PORT = 2231
 export const SSH_USER = "kb"
-/** Снимок стенда (LMX1.1): ОС kb-ubuntu@clean + kb в группе audio + alsa-utils. LMX2.3 кладёт поверх kkmw-clean. */
+/** Снимок стенда (LMX1.1): ОС kb-ubuntu@clean + kb в группе audio + alsa-utils. */
 export const SNAP_STAND = "kkmw-stand"
+/** Поверх стенда (LMX2.3): всё, что назвал `HostKitCore/scripts/prerequisites.ts --stand`, его же командами; пакет nodejs
+ *  (Node 18) снят, чтобы не заслонял Node 24 из snap. Bun и рабочего пространства в снимке нет. */
 export const SNAP_CLEAN = "kkmw-clean"
 const BASE_FOLDER = "C:\\var\\vbox\\kkmw"
 
