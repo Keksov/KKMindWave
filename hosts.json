@@ -9,7 +9,8 @@
       "serverDir": "MindWaveCore/server",
       "dataRootName": "KKSoundCore",
       "route": "/#/audio",
-      "viewKeyPrefix": "mindwave-"
+      "viewKeyPrefix": "mindwave-",
+      "platforms": ["win64"]
     },
     {
       "id": "gnauralcity",
@@ -19,7 +20,8 @@
       "serverDir": "Gnauralcity/server",
       "dataRootName": "Gnauralcity",
       "route": "/#/audio",
-      "viewKeyPrefix": "gnauralcity-"
+      "viewKeyPrefix": "gnauralcity-",
+      "platforms": ["win64", "linux-x86_64", "macos-arm64"]
     }
   ]
 }

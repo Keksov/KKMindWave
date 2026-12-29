@@ -1,0 +1,2 @@
+# .sh is run by Linux and macOS: a CR in it breaks the first line (plan linux-macos, LMX-D7).
+*.sh text eol=lf

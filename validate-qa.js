@@ -267,6 +267,9 @@ if (testsDoc && runnerSteps) {
 // GCY5.2 (GCY-D22, GCY-D31): `viewKeyPrefix` — the prefix of the host's view keys in localStorage, which uitest
 // needs to seed and read them on the host it runs against; checked below against the host's boot file.
 const HOST_FIELDS = ["id", "title", "repo", "uiDir", "serverDir", "dataRootName", "route", "viewKeyPrefix"];
+// linux-macos LMX2.4 (LMX-D8): `platforms` — where the host is installed and runs, by the names of LMX-D2. The bootstrap
+// of Linux and macOS (HostKitCore/scripts/bootstrap.ts) installs only the hosts of its platform.
+const HOST_PLATFORMS = ["win64", "linux-x86_64", "macos-arm64"];
 // The well-formed entries, each with absolute uiAbs/serverAbs; null when there is no list to read.
 let hosts = null;
 {
@@ -301,6 +304,11 @@ let hosts = null;
           continue;
         }
         const problems = HOST_FIELDS.filter((f) => typeof h[f] !== "string" || h[f].trim() === "").map((f) => `"${f}" must be a non-empty string`);
+        if (!Array.isArray(h.platforms) || h.platforms.some((p) => !HOST_PLATFORMS.includes(p)) || new Set(h.platforms).size !== h.platforms.length) {
+          problems.push(`"platforms" must be an array of different names out of ${HOST_PLATFORMS.join(", ")} (LMX-D8)`);
+        } else if (!h.platforms.includes("win64")) {
+          problems.push(`"platforms" must include win64 — the Windows bootstrap and the night install and build every host (LMX-D8)`);
+        }
         if (problems.length === 0) {
           if (!/^[a-z][a-z0-9-]*$/.test(h.id)) problems.push(`id must be lower-case latin letters, digits and "-"`);
           else if (ids.has(h.id)) problems.push(`duplicate id`);

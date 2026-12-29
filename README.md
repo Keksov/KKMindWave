@@ -32,7 +32,9 @@ Default bootstrap behavior:
 - Bundles the spectrum worker into every host of `hosts.json` (`<serverDir>\vendor\spectrumcore\win64`, `SpectrumCore\scripts\bundle-worker.ps1`) when `SpectrumCore\build\win64` holds a built one; a copy held by a running host server is a warning with the follow-up command.
 - Builds `BodyMonitorCore` and `GnauralCore`.
 
-Optional flags:
+On Linux (Ubuntu 24.04) and macOS (arm64) run `./bootstrap.sh` instead (plan `linux-macos`; `HK_DRY_RUN=1` prints what it would do). It checks the system packages first and prints the ready `apt`/`snap`/`brew` command for the missing ones, installing none itself. Then it clones the missing repositories, installs the hosts whose `platforms` in `hosts.json` name this platform (today `Gnauralcity`), the dependencies of the components and of the server type check, and the Chromium of the UI tests. A failed stage gives a non-zero exit code of its own. The FPC toolchain, the sound engine and the spectrum worker are not built there yet.
+
+Optional flags of `win_x64-bootstrap.bat`:
 - `--fpc-source` forces the full FPC source build. This can take 1-2 hours.
 - `--fpc-any` tries the FPC release setup first and falls back to a source build if needed.
 - `--skip-build` skips the final Pascal product builds. Without them the `GnauralCore` and `MindWaveCore\server` test suites are red (one failing test per file that needs `Gnaural.exe` or the spectrum worker; the bootstrap never builds the worker): build `GnauralCore\cli\build_x64.bat` and `SpectrumCore\scripts\build_fftw_worker_probe_x64.bat` (it bundles the worker into every host of `hosts.json` itself), or say so explicitly with `GNAURAL_EXE_LOCKS=skip` / `SPECTRUMCORE_WORKER_LOCKS=skip` — a loud skip, one line per file (plan `gnauralcity`, GCY3.3; AGENTS.md 6b).

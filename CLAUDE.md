@@ -171,8 +171,9 @@ HostKitCore):
 version pinned in the root file `bun-version` (LMX-D9): the host's own, else a neighbour host's copy, else a
 download; a bun.exe of another version is replaced; then `bun install` in server and
 ui; `HK_DRY_RUN=1` only prints the paths; `MindWaveCore/server/init-dev.bat` is a thin wrapper, the bootstrap
-calls `init-host.bat` for every host of `hosts.json`; on Linux x86_64 and macOS arm64 — `scripts/init-host.sh`,
-which finds or downloads the pinned Bun and runs `scripts/init-host.ts`, plan `linux-macos` LMX2.2) and the AppCore sync `scripts/sync-appcore-launcher.ps1
+calls `init-host.bat` for every host of `hosts.json`), its Linux x86_64 / macOS arm64 twin `scripts/init-host.sh` →
+`scripts/init-host.ts` (plan `linux-macos`, LMX2.2; the root's `bootstrap.sh` → `scripts/bootstrap.ts` calls it for the hosts
+whose `platforms` in `hosts.json` name the platform; the pinned Bun comes from `scripts/run-with-bun.sh`) and the AppCore sync `scripts/sync-appcore-launcher.ps1
 -ServerDir <host server dir> [-MissingOnly]` (MindWave's `server/sync-appcore-launcher.ps1` wraps it; the
 bootstrap passes `-MissingOnly`); samples of a host's `templates/app.cfg` and `templates/AppCore.ini`.
 
