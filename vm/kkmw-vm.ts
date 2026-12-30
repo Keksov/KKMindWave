@@ -10,7 +10,7 @@
 // никогда не в общей папке C:\projects — правило в AGENTS.md).
 //
 // Запуск (из корня KKMindWave): MindWaveCore/server/bun.exe vm/kkmw-vm.ts <команда>
-//   status | fingerprint | create | setup | start | stop | restore [снимок] | snapshot <имя> | ssh <команда…> | push <лок.> <удал.>
+//   status | fingerprint | create | setup | start | stop | restore [снимок] | snapshot <имя> | scratch | ssh <команда…> | push <лок.> <удал.>
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
@@ -27,6 +27,12 @@ export const SNAP_STAND = "kkmw-stand"
  *  (Node 18) снят, чтобы не заслонял Node 24 из snap. Bun и рабочего пространства в снимке нет. */
 export const SNAP_CLEAN = "kkmw-clean"
 const BASE_FOLDER = "C:\\var\\vbox\\kkmw"
+/** Диск под /tmp стенда (LMX7.5): песочницы uitest пишут туда гигабайты WAV, а системный диск — 20 ГБ. В снимки не входит. */
+const SCRATCH_DISK = join(BASE_FOLDER, VM_NAME, "scratch.vdi")
+const SCRATCH_MB = 40 * 1024
+const SCRATCH_LABEL = "kkmw-scratch"
+/** Без подкачки память 4 ГБ кончалась на трёх рендерах сразу, и система убивала раннер. */
+const SWAP_GB = 4
 
 const SOURCE = {
   name: "kb-ubuntu",
@@ -63,7 +69,7 @@ const must = (aWhat: string, aR: Run): string => {
 // ---- VBoxManage: чтение свободно, изменение — только над клоном --------------------------------------------
 const READ_ONLY = new Set(["list", "showvminfo", "showmediuminfo", "--version"])
 /** Команды, у которых цель — первый аргумент после подкоманды (`snapshot <vm> take …`, `controlvm <vm> …`). */
-const TARGETED = new Set(["startvm", "controlvm", "modifyvm", "snapshot", "unregistervm"])
+const TARGETED = new Set(["startvm", "controlvm", "modifyvm", "snapshot", "unregistervm", "storageattach"])
 
 export const vbox = (aArgs: readonly string[]): string => {
   const sub = aArgs[0] ?? ""
@@ -253,6 +259,32 @@ export const setup = async (): Promise<void> => {
   await snapshot(SNAP_STAND)
 }
 
+/** Второй диск под /tmp и файл подкачки; повторяемая. После `restore` диск отключён — позвать снова. */
+export const scratch = async (): Promise<void> => {
+  assertClone()
+  const attached = (): boolean => [...machineInfo(VM_UUID).values()].includes(SCRATCH_DISK)
+  if (!attached()) {
+    await stop()
+    await guarded("scratch", async () => {
+      // Путь — свой, внутри папки клона: это единственный носитель, который драйвер создаёт.
+      if (!existsSync(SCRATCH_DISK)) must("createmedium", run(VBOX, ["createmedium", "disk", "--filename", SCRATCH_DISK, "--size", String(SCRATCH_MB)]))
+      vbox(["storageattach", VM_UUID, "--storagectl", "SATA", "--port", "1", "--device", "0", "--type", "hdd", "--medium", SCRATCH_DISK, "--nonrotational", "on", "--discard", "on"])
+    })
+  }
+  await start()
+  must("scratch в госте", ssh([
+    "set -e",
+    // Пустой диск в 40 ГБ без разделов: чужой не попадётся — размер сверяется, метка есть — не форматируется.
+    `if ! sudo -n blkid -L ${SCRATCH_LABEL} >/dev/null; then test "$(lsblk -bdno SIZE /dev/sdb)" = ${SCRATCH_MB * 1024 * 1024}; ! sudo -n blkid /dev/sdb >/dev/null; sudo -n mkfs.ext4 -q -L ${SCRATCH_LABEL} /dev/sdb; fi`,
+    `grep -q ${SCRATCH_LABEL} /etc/fstab || echo 'LABEL=${SCRATCH_LABEL} /tmp ext4 defaults,discard,nofail 0 2' | sudo -n tee -a /etc/fstab >/dev/null`,
+    "sudo -n systemctl daemon-reload",
+    "mountpoint -q /tmp || sudo -n mount /tmp",
+    "sudo -n chmod 1777 /tmp",
+    `if [ ! -e /swapfile ]; then sudo -n fallocate -l ${SWAP_GB}G /swapfile; sudo -n chmod 600 /swapfile; sudo -n mkswap /swapfile >/dev/null; sudo -n swapon /swapfile; echo '/swapfile none swap sw 0 0' | sudo -n tee -a /etc/fstab >/dev/null; fi`,
+  ].join("\n")))
+  console.log(ssh("df -h /tmp | tail -1; swapon --show=NAME,SIZE --noheadings").out.trim())
+}
+
 export const status = (): void => {
   if (!cloneExists()) { console.log(`[kkmw-vm] клона ${VM_NAME} нет`); return }
   const info = machineInfo(VM_UUID)
@@ -274,6 +306,7 @@ if (import.meta.main) {
       case "start": await start(); break
       case "stop": await stop(); break
       case "restore": await restore(rest[0]); break
+      case "scratch": await scratch(); break
       case "snapshot": if (!rest[0]) throw new Error("snapshot <имя>"); await snapshot(rest[0]); break
       case "ssh": {
         const r = ssh(rest.join(" "))
@@ -282,7 +315,7 @@ if (import.meta.main) {
       }
       case "push": if (rest.length !== 2) throw new Error("push <локальный> <удалённый>"); push(rest[0], rest[1]); break
       default:
-        console.error("команды: status | fingerprint | create | setup | start | stop | restore [снимок] | snapshot <имя> | ssh <команда…> | push <лок.> <удал.>")
+        console.error("команды: status | fingerprint | create | setup | start | stop | restore [снимок] | snapshot <имя> | scratch | ssh <команда…> | push <лок.> <удал.>")
         process.exit(2)
     }
   } catch (aError) {
