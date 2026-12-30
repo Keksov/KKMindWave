@@ -253,7 +253,8 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
   BodyMonitorCore, HostKitCore, Gnauralcity), F-0089/QF-D11; гонять вместе с typecheck хоста (AGENTS.md
   п. 6a). Что каждый их `.ts` в программе и что шаг `server-typecheck` есть ночью, сверяет `validate-qa.js`.
 - `GnauralCore` — `bun run test` в корне репо (GCY-D28): скрипт `test` корневого `package.json`
-  GnauralCore — это `bun test ui server`, оба дерева, с `NO_PROXY`; запускает его тот Bun, что вызвал
+  GnauralCore — оба дерева, с `NO_PROXY`: `bun test --parallel=4 … ui server`, затем три файла, меряющие миллисекунды
+  и играющие звук, — одни (LMX7.1; что ни один не выпал, сверяет `validate-qa.js`); запускает его тот Bun, что вызвал
   `bun run`, — `../MindWaveCore/server/bun.exe run test` идёт на Bun рабочего пространства; только сервер —
   `bun run test` в `GnauralCore/server`. Зависимости у компонента свои (`server/package.json`,
   `ui/package.json`), ставит их бутстрап. Флаг звуковых замков `GNAURAL_AUDIO_TESTS=1` и пропуск exe-замков

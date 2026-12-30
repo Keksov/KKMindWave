@@ -279,7 +279,7 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
 6. **Юнит-наборы обоих серверов входят в verify** — состав утверждён владельцем 2026-08-11
    («согласен с таким составом»), изъятие любого из трёх наборов требует такого же отдельного
    слова (F-0012, 2026-08-08): `GnauralCore` → **`bun run test`** в корне репо (GCY-D28; скрипт
-   GnauralCore — это `bun test ui server`) и `MindWaveCore/server` → **`bun run test`** — оба именно
+   GnauralCore — это `bun test --parallel=4 … ui server` и следом три файла отдельно) и `MindWaveCore/server` → **`bun run test`** — оба именно
    скриптом: он выставляет `NO_PROXY` ДО старта процесса — Bun читает прокси один раз, и без этого
    тесты, ходящие на loopback, падают на 502 вместо своего предмета (поймано на четырёх тестах
    файлового браузера). Набор `MindWaveCore/server` жил вне процедуры около трёх недель и накопил 11
@@ -368,7 +368,7 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    красит `validate-qa.js`). Команда в корне `GnauralCore`: bash `GNAURAL_AUDIO_TESTS=1 bun run test`;
    PowerShell `$env:GNAURAL_AUDIO_TESTS='1'; try { bun run test } finally { Remove-Item Env:GNAURAL_AUDIO_TESTS }`
    — иначе флаг останется в сессии (скрипт `test` корневого `package.json` GnauralCore — это
-   `bun test ui server` с `NO_PROXY`; флаг доходит до тестов сквозь `bun run`, сверено
+   `bun test` по `ui server` с `NO_PROXY`, звуковые файлы — вторым, отдельным прогоном; флаг доходит до тестов сквозь `bun run`, сверено
    пробой на самом `gnaural-audio-locks.ts`). Звуковой ли файл, решает измерение, а не память: звук даёт только
    `{"cmd":"start"}` к `Gnaural.exe --server` или `Gnaural.exe <файл>` без `-o`. Замки на
    `gnaural-fake-engine` (stop-refusal, stop-start-window) и `gnaural-stdin-latency` (только
@@ -383,7 +383,8 @@ into a normal Plan+Ledger feature), `/qa close` (regression lock, then close). B
    `--skip-build`; воркер бутстрап не строит вовсе) пропускает их только явно — `GNAURAL_EXE_LOCKS=skip`,
    `SPECTRUMCORE_WORKER_LOCKS=skip` (другое значение — тоже красное), и это видно строкой «…ПРОПУЩЕНЫ
    по …=skip» в stderr на каждый файл. Устройство — `GnauralCore/server/gnaural-exe-locks.ts`. То же у
-   `BodyMonitor.exe` — `BODYMONITOR_EXE_LOCKS=skip` (`MindWaveCore/server/bodymonitor-patience.test.ts`).
+   `BodyMonitor.exe` — `BODYMONITOR_EXE_LOCKS=skip` (`MindWaveCore/server/bodymonitor-patience.test.ts`) и у файлов
+   корпуса владельца — `GNAURAL_CORPUS_LOCKS=skip` (мак и CI, куда корпус не едет).
 7. **Приёмочная проба фичи — это будущий тест: дай ей id в тот же день.** Всё, что проверяет
    поведение, обязанное держаться и дальше (`probe-*.ts` из врат шага), заносится в `tests.json` и
    в профиль; одноразовая диагностическая проба (примерка кандидатов правки, разбор одной находки)

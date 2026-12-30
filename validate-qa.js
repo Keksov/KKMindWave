@@ -863,7 +863,7 @@ if (hosts !== null) {
 // Covered roots are DERIVED from the steps: `bun test` with no path covers the step's whole cwd,
 // `bun test a b` covers those subtrees, and `bun run test` is resolved through that package.json's
 // own script (MindWaveCore/server: `./bun test`; HostKitCore: `"$npm_execpath" test`; GnauralCore since
-// GCY3.2: `"$npm_execpath" test ui server`). WHAT THIS DOES NOT SEE, so nobody trusts it further than it reaches (reviewed
+// GCY3.2: `"$npm_execpath" test … ui server`). WHAT THIS DOES NOT SEE, so nobody trusts it further than it reaches (reviewed
 // 2026-09-20; none of these is true of the workspace today, each is a latent hole):
 //   * bun's path filter is a SUBSTRING match, not a subtree — `bun test ui` also runs
 //     `tools/guitar.test.ts`. Coverage here is the narrower reading, so the error is loud, never
@@ -915,8 +915,18 @@ if (runnerSteps) {
       errors.push(`${pkgPath}: the "test" script changes directory — coverage of step "${step.id}" cannot be derived`);
       return null;
     }
-    const m = new RegExp(String.raw`(?:^|\s)${BUN_RUNNER}\s+test\b(.*)$`).exec(bunSeg);
-    return m === null ? null : argPaths(m[1].trim().split(/\s+/));
+    const argsOf = (seg) => new RegExp(String.raw`(?:^|\s)${BUN_RUNNER}\s+test\b(.*)$`).exec(seg)?.[1].trim().split(/\s+/) ?? [];
+    // GnauralCore since linux-macos LMX7.1: files left out of the parallel run (`--path-ignore-patterns=<file>`) run
+    // alone in a later segment. A file left out of the first and named in no other is run by nothing, and the root the
+    // first one names would claim it as covered.
+    const IGNORE = "--path-ignore-patterns=";
+    const args = argsOf(bunSeg);
+    const named = segments.filter((s) => s !== bunSeg).flatMap((s) => argPaths(argsOf(s)));
+    for (const left of args.filter((a) => a.startsWith(IGNORE)).map((a) => a.slice(IGNORE.length))) {
+      if (!named.includes(left)) errors.push(`${pkgPath}: the "test" script leaves out ${left} and runs it in no other segment (LMX7.1)`);
+      else if (!existsSync(join(step.cwd, left))) errors.push(`${pkgPath}: the "test" script names ${left}, and there is no such file (LMX7.1)`);
+    }
+    return argPaths(args);
   };
   // Computed ONCE per step: bunTestPaths can push an error (an unreadable package.json, a `cd` in
   // the script), and calling it again for wideRoots below would report the same problem twice.
