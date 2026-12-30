@@ -1483,7 +1483,7 @@ const CONTRACT = {
   },
 };
 // The layers of GCY-D1 (hosts are hosts.json's repos; the workspace root is tooling).
-const LAYERS = { GnauralCore: "module", BodyMonitorCore: "module", HostKitCore: "kit", SharedPasCore: "shared", VendorsCore: "shared" };
+const LAYERS = { GnauralCore: "module", BodyMonitorCore: "module", HostKitCore: "kit", SharedPasCore: "shared", VendorsCore: "shared", SpectrumCore: "shared" };
 // A module's dependencies on other modules — each is a decision (GCY-D1, GCY-D20), so it is written here.
 const MODULE_DEPENDENCIES = { BodyMonitorCore: ["GnauralCore"] };
 // Samples a host's own file STARTS from (CLAUDE.md: `templates/app.cfg`, `templates/AppCore.ini`).
