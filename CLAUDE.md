@@ -268,8 +268,13 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
 - `VendorsCore/fpc/scripts` — `bun test` — для шагов, трогающих `fpc-build.ts`; ночью — шаг `vendors-tests`.
 - Prefer driving the real app over trusting a green typecheck.
 
-Know what this routine is before you plan around it: there is **no CI** and **no ESLint** anywhere in
-the workspace. `bun test` is only ever run by hand, inside a step's verify — every test here was
+- Linux and macOS (plan `linux-macos`; the stands and their rules — AGENTS.md «Linux/macOS»): the same commands with the host's
+  own `Gnauralcity/server/bun`, and `GNAURAL_CORPUS_LOCKS=skip` where there is no corpus. A clean machine is checked by
+  `.github/workflows/platforms.yml`, started by hand (`gh workflow run platforms.yml`): bootstrap, builds, all suites
+  and the UI scenarios that need no corpus, on `ubuntu-24.04` and `macos-15`.
+
+Know what this routine is before you plan around it: **no CI runs by itself** (the one workflow is started by hand) and
+there is **no ESLint** anywhere in the workspace. `bun test` is only ever run by hand, inside a step's verify — every test here was
 written in a Claude session. So a check that is not part of the command someone actually types does
 not run at all: набор `MindWaveCore/server` не входил в эту процедуру и незаметно накопил 11 красных
 (F-0012, 2026-08-08). Правило, которое должно связывать будущую работу, живёт в `AGENTS.md`
