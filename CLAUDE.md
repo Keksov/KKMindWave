@@ -54,7 +54,8 @@ It returns a HostKitCore module:
 
 **Entries** (GCY-D14; the rule and its lock — AGENTS.md «Component contract»): the `exports` of each
 package.json.
-- `@gnauralcore/ui` — `.` (`gnauralModule`, `createGnauralPlugin`), `/module`, `/plugin` (also the `MenuNode`
+- `@gnauralcore/ui` — `.` (`gnauralModule`, `createGnauralPlugin`, `loadServerPlatform` — a host awaits it before the first
+  page: path and name rules follow the SERVER's OS, LMX-D17), `/module`, `/plugin` (also the `MenuNode`
   type; the plugin itself sets `app.config.performance = PERF_LOG_ENABLED`), `/widgets` (GCY-D20:
   `useAudioStore`, `useAudioTransport` and the loaders `loadGnauralScheduleView`/`loadGnauralTransportControls`
   for `defineAsyncComponent` — BodyMonitor's `MonitoringPage.vue`, MindWave's `ArchiveReplayView.vue`),
@@ -144,6 +145,7 @@ HostKitCore):
   ws transport feeds it to the page's patient timers (`ui/app/patient-timer.ts`). A wait for a process asks instead
   whether its threads are queued for a CPU (`server/process-cpu-wait.ts`). `restart-bun` starts the new server only
   after the old PID is gone (`server/restart-after-exit.ts`).
+- Killing a process WITH its descendants on every OS — only `server/process-tree.ts` (LMX-D15, QA-I142).
 - The `/api` 404 tail (`{"error":"API route not found"}` — the GnauralCore client reads it as "server of an
   older build") is the skeleton's: `createHostFetch` answers it after ALL modules returned `null`; a module
   never answers a foreign `/api` path.
@@ -154,7 +156,8 @@ HostKitCore):
   invalid messages must still reach the host's `invalid-message` answer.
 - The environment: `readHostEnv` (`server/host-env.ts`, GCY-D38), neutral `HK_*` names, an empty value counts
   as unset — `HK_RUNTIME_DIR` (runtime folder, default the host's `server/`), `HK_WRITE_FENCE` (sandbox write
-  fence), `HK_DEV=1` (set by `bun run dev`), `HK_IDLE_TIMEOUT_SEC` (default 0 — F-0026; the uitest lock T-42
+  fence), `HK_DEV=1` (set by `bun run dev`), Gnauralcity's `HK_FS_BROWSER_PORT` (a fixed port of the file-browse server, for an
+  ssh tunnel — LMX-D25, `vm/kkmw-remote.ts`; default 0 — any free one), `HK_IDLE_TIMEOUT_SEC` (default 0 — F-0026; the uitest lock T-42
   reads its form from each host's `server.ts`); uitest's `HK_UITEST_PORT`, `HK_SANDBOX_DIR`, `HK_UITEST_HOST`
   (GCY-D31: a `hosts.json` id, default `mindwave`; `uitest/src/hosts.ts`) through
   `MindWaveCore/uitest/src/uitest-env.ts`. MindWave's old `MW_*` names are retired (GCY6.1): not read, and

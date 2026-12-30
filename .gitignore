@@ -7,3 +7,6 @@ SpectrumCore/
 HostKitCore/
 Gnauralcity/
 KKMindWave.code-workspace
+
+# Addresses of remote machines for vm/kkmw-remote.ts
+vm/remotes.json
