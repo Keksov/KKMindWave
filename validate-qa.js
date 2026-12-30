@@ -1494,7 +1494,6 @@ const CONTRACT = {
       { file: "MindWaveCore/uitest/src/scenario-pcv-stereo-map.ts", target: "ui/composables/pcm-stereo-map.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-182)" },
       { file: "MindWaveCore/uitest/src/scenario-pcv-stereo-map.ts", target: "ui/composables/pcm-timbre.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-182)" },
       { file: "HostKitCore/scripts/bootstrap.ts", target: "cli/build.ts", why: "the bootstrap runs the component's own build script (linux-macos LMX4.5)" },
-      { file: "HostKitCore/scripts/bootstrap.ts", target: "cli/build_x64.bat", why: "the same on Windows, where the engine is still built by the .bat (linux-macos LMX8.1)" },
       { file: "HostKitCore/scripts/bootstrap.test.ts", target: "cli/build.ts", why: "the lock of that plan" },
       // This validator reads the workspace by path — it is tooling, not a product.
       { file: "validate-qa.js", target: "server/gnaural-audio-locks.ts", why: "imports the audio-lock flag's name (NP-D34)" },

@@ -176,13 +176,13 @@ HostKitCore):
   file, by Bun's rule (re-read on every scan; that tsconfig is a leaf of the graph, a hit in `node_modules` is
   dropped). Under it `HK_DEV_WATCHER=1` and `restart-bun` is blocked.
 
-**Scripts**: the host installation `scripts/init-host.bat <host server dir>` (bun.exe of the
+**Scripts**: the host installation `scripts/init-host.bat <host server dir>` on Windows, `init-host.sh` on Linux x86_64 and
+macOS arm64; both only start `scripts/init-host.ts` with the pinned Bun (`run-with-bun.bat`/`.sh`, LMX8.3) (bun.exe of the
 version pinned in the root file `bun-version` (LMX-D9): the host's own, else a neighbour host's copy, else a
 download; a bun.exe of another version is replaced; then `bun install` in server and
-ui; `HK_DRY_RUN=1` only prints the paths; `MindWaveCore/server/init-dev.bat` is a thin wrapper, the bootstrap
-calls `init-host.bat` for every host of `hosts.json`), its Linux x86_64 / macOS arm64 twin `scripts/init-host.sh` →
-`scripts/init-host.ts` (plan `linux-macos`, LMX2.2; the root's `bootstrap.sh` → `scripts/bootstrap.ts` calls it for the hosts
-whose `platforms` in `hosts.json` name the platform; the pinned Bun comes from `scripts/run-with-bun.sh`) and the AppCore sync `scripts/sync-appcore-launcher.ps1
+ui; `HK_DRY_RUN=1` only prints the plan; `MindWaveCore/server/init-dev.bat` is a thin wrapper), the bootstrap
+`scripts/bootstrap.ts` (plan `linux-macos`; the root's `bootstrap.sh` and `win_x64-bootstrap.bat` only start it; it installs the hosts
+whose `platforms` in `hosts.json` name the platform) and the AppCore sync `scripts/sync-appcore-launcher.ps1
 -ServerDir <host server dir> [-MissingOnly]` (MindWave's `server/sync-appcore-launcher.ps1` wraps it; the
 bootstrap passes `-MissingOnly`); samples of a host's `templates/app.cfg` and `templates/AppCore.ini`.
 A host's `package.json` scripts (LMX-D24, held by `validate-qa.js`): `server/` runs the host's OWN Bun as `./bun` (never
