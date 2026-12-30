@@ -879,10 +879,10 @@ const isTestFile = (f) => /(?:\.|_)(?:test|spec)\.(?:js|jsx|ts|tsx|mjs|cjs)$/.te
 // Every matched test file with its absolute path — the type-coverage check below asks its own
 // question of the same list instead of walking the repos a second time.
 const scannedTestPaths = [];
-// …and, from the same walk, every TypeScript file under a repo's top-level `server/` or `scripts/` (VendorsCore: `fpc/scripts/`) — production and
+// …and, from the same walk, every TypeScript file under a repo's top-level `server/`, `cli/` or `scripts/` (VendorsCore: `fpc/scripts/`) — production and
 // tests alike: the code bun runs as the server, which the type-coverage check holds too (F-0089).
 const scannedServerPaths = [];
-const isServerTs = (rel) => /^(?:server|(?:fpc\/)?scripts)\/.+\.[cm]?tsx?$/.test(rel);
+const isServerTs = (rel) => /^(?:server|cli|(?:fpc\/)?scripts)\/.+\.[cm]?tsx?$/.test(rel);
 if (runnerSteps) {
   const argPaths = (args) => args.filter((a) => a.length > 0 && !a.startsWith("-"));
   const bunTestPaths = (step) => {
@@ -1473,6 +1473,8 @@ const CONTRACT = {
       { file: "MindWaveCore/uitest/src/scenario-pcv-stereo-map.ts", target: "ui/composables/pcm-clip-events.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-182)" },
       { file: "MindWaveCore/uitest/src/scenario-pcv-stereo-map.ts", target: "ui/composables/pcm-stereo-map.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-182)" },
       { file: "MindWaveCore/uitest/src/scenario-pcv-stereo-map.ts", target: "ui/composables/pcm-timbre.ts", why: "uitest under node: the clip model's production functions (pcm-viz T-182)" },
+      { file: "HostKitCore/scripts/bootstrap.ts", target: "cli/build.ts", why: "the bootstrap runs the component's own build script (linux-macos LMX4.5)" },
+      { file: "HostKitCore/scripts/bootstrap.test.ts", target: "cli/build.ts", why: "the lock of that plan" },
       // This validator reads the workspace by path — it is tooling, not a product.
       { file: "validate-qa.js", target: "server/gnaural-audio-locks.ts", why: "imports the audio-lock flag's name (NP-D34)" },
       { file: "validate-qa.js", target: "server/server-module.ts", why: "the file the dev-watch graph must reach (GCY4.1 e)" },
