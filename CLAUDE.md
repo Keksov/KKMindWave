@@ -109,6 +109,8 @@ alias:
   `ui/app/host-store.ts` — the factory hands them to quasar as `sourceFiles`, a host writes no `src/App.vue`
   or `src/stores/index.ts`), the router (`hostRouter`, `moduleRouteRecords` — `ui/app/host-router.ts`) and
   vue-i18n (`installHostI18n` — `ui/app/host-i18n.ts`);
+- the client's modifier (`ui/app/client-modifier.ts`, LMX-D16): Ctrl, ⌘ on a Mac — by the CLIENT's OS; `holdsModifier(event)` for every
+  gesture and hotkey, `modifierText` for hand-made labels; the messages' «Ctrl+» is replaced in `app-messages.ts`;
 - the shell services and the bare layout (`ui/shell/`): `ShellLayout.vue` (`q-layout` + `q-page-container`
   with `router-view`, an optional `header` slot; mounts the "Bun actions" dialog and the connection-lost
   banner), `ShellConnectionIndicator.vue` (Ctrl+click opens the dialog), `ShellLanguageSelect.vue`, the
@@ -163,6 +165,10 @@ HostKitCore):
   `MindWaveCore/uitest/src/uitest-env.ts`. MindWave's old `MW_*` names are retired (GCY6.1): not read, and
   one that is set prints a `[host-env] … больше не читается` line (`noticeRetiredHostEnv`). `MW_UI_ONLY`
   stays — it is BodyMonitor's.
+- `bun run app` (`scripts/run-app.ts`, LMX-D3) — the program in the system browser: builds the UI when a source is newer, refuses a
+  taken port, starts the server with `HK_STOP_ON_EXIT=1` and opens the page (`HK_NO_BROWSER=1` — only prints the address). Only under
+  that variable does `POST …/bun-actions/stop-server` stop the server; without it the answer is 409, for AppCore and the dev watcher
+  need the server beyond one tab. In a page without `window.__appcoreExit` «Exit» goes through `ui/shell/browser-exit.ts`.
 - `bun run dev` runs a host's server under the dev watcher (`server/dev-watch.ts`, GCY-D30) instead of
   `bun --watch`, which on Windows never saw the other repos: it restarts the server — killing its tree by
   PID, engine included — on an edit of any file in the entry's import graph (`server/import-graph.ts`), in
@@ -256,7 +262,7 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
 - `SpectrumCore` — пять pwsh-суит (`scripts/run-parity-tests.ps1 -Suite unit|golden|contract`,
   `run-ensure-range-locks.ps1`, `run-kernel-locks.ps1`) — **условно**: только для шагов, трогающих
   `SpectrumCore/` (решение владельца 2026-09-06, AGENTS.md п. 6); ночью — шаги `spectrum-*`.
-  На Linux и macOS — `SpectrumCore/scripts/build-spectrum.ts --tests`, программы тестов из `build/<платформа>` и
+  На Linux и macOS — одна команда `SpectrumCore/scripts/run-tests.ts`: собирает семь программ тестов, прогоняет их и
   `check-golden.ts`: 48 случаев сверяются с эталонами Windows точно, без допуска (план `linux-macos`, LMX5; идёт и под Windows).
 - `VendorsCore/fpc/scripts` — `bun test` — для шагов, трогающих `fpc-build.ts`; ночью — шаг `vendors-tests`.
 - Prefer driving the real app over trusting a green typecheck.

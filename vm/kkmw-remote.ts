@@ -62,7 +62,7 @@ const START = `${prologue}
 if ${answers}; then echo "сервер уже работает"; exit 0; fi
 export PATH="/opt/homebrew/bin:$PATH"
 ${remote.home === undefined ? "" : `mkdir -p ${quoted(remote.home)}; export HOME=${quoted(remote.home)}`}
-PORT=${remote.port} HK_FS_BROWSER_PORT=${remote.port + 1} nohup ${remote.prefix ?? ""} ./bun server.ts > var/remote-server.log 2>&1 < /dev/null &
+PORT=${remote.port} HK_FS_BROWSER_PORT=${remote.port + 1} HK_STOP_ON_EXIT=1 nohup ${remote.prefix ?? ""} ./bun server.ts > var/remote-server.log 2>&1 < /dev/null &
 echo $! > $pid
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 1; if ${answers}; then echo "сервер поднят"; exit 0; fi; done
 echo "сервер не ответил за 15 с:"; tail -20 var/remote-server.log; exit 1
