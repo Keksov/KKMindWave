@@ -487,6 +487,13 @@ global `fpc.cfg`, no `FPC_CFG`). Target platform x64 (`-Twin64 -Px86_64`). The o
 [fpc-upgrade](MindWaveCore/docs/fpc-upgrade/fpc-upgrade-plan.md) — the toolchain is replaced as a whole,
 stale `.ppu` are cleaned and the SpectrumCore goldens re-measured.
 
+On Linux x86_64 and macOS arm64 (plan linux-macos, LMX-D22) the same rule holds with other names: the compiler is
+`VendorsCore/fpc/fpc-main/bin/x86_64-linux/fpc` or `…/bin/aarch64-darwin/fpc` — the same revision, never a distribution's
+or Homebrew's FPC. The toolchain itself is built there only by `VendorsCore/fpc/scripts/fpc-build.ts` (on Windows by
+`win_x64/fpc_main_build.bat`), and products only by the TypeScript build script beside their `build_x64.bat` — each of those
+appears with its own step of the plan and until then there is no unix build of that product. Same flags: `-n` and the
+product's own config for the platform (`-Tlinux -Px86_64`, `-Tdarwin -Paarch64`), `-O2 -B`.
+
 When working with Pascal files (.pas and .pp), you **must** analyze and follow the conventions specified in `PASCAL_CONVENTIONS.md`.
 (2026-11-21: no repo of the workspace contains `PASCAL_CONVENTIONS.md` — copies exist only in old backups
 outside it; until the owner decides, follow the conventions of the surrounding code.) 

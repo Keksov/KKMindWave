@@ -253,6 +253,7 @@ Rules: atomic per-step commits prefixed with the step id; run `verify` before ma
 - `SpectrumCore` — пять pwsh-суит (`scripts/run-parity-tests.ps1 -Suite unit|golden|contract`,
   `run-ensure-range-locks.ps1`, `run-kernel-locks.ps1`) — **условно**: только для шагов, трогающих
   `SpectrumCore/` (решение владельца 2026-09-06, AGENTS.md п. 6); ночью — шаги `spectrum-*`.
+- `VendorsCore/fpc/scripts` — `bun test` — для шагов, трогающих `fpc-build.ts`; ночью — шаг `vendors-tests`.
 - Prefer driving the real app over trusting a green typecheck.
 
 Know what this routine is before you plan around it: there is **no CI** and **no ESLint** anywhere in
