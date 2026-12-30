@@ -1,5 +1,6 @@
-# The workspace on clean machines: Linux x86_64 and macOS arm64. Plan linux-macos, LMX1.5 (LMX-D7).
-# Started by hand only:  gh workflow run platforms.yml [-f GnauralCore=lmx/7.7 ...]
+# The workspace on clean machines: Linux x86_64 and macOS arm64. Plan linux-macos, LMX1.5, LMX7.7 (LMX-D7).
+# Started by hand only:  gh workflow run platforms.yml [-f GnauralCore=lmx/7.7 ...] [-f scenarios=T-71,T-80]
+# Every job makes its machine ready from nothing; the parts are "checks" and the UI scenarios in four shares.
 # Every input is the ref of one repository; empty -- its branch in workspace-repos.txt. The root's ref is the workflow's own.
 # The corpus of the UI tests never comes here (LMX-D19).
 name: platforms
@@ -15,6 +16,7 @@ on:
       SpectrumCore: { description: "ref of SpectrumCore", required: false, type: string }
       HostKitCore: { description: "ref of HostKitCore", required: false, type: string }
       Gnauralcity: { description: "ref of Gnauralcity", required: false, type: string }
+      scenarios: { description: "only these UI scenarios, T-71,T-80", required: false, type: string }
 
 permissions:
   contents: read
@@ -29,8 +31,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
+        part: ${{ fromJSON(inputs.scenarios != '' && '["named"]' || '["checks", "1/4", "2/4", "3/4", "4/4"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 150
+    env:
+      BUN: ${{ github.workspace }}/Gnauralcity/server/bun
+      # The owner's corpus is not here (LMX-D19).
+      GNAURAL_CORPUS_LOCKS: skip
+      NO_PROXY: localhost,127.0.0.1,::1
     steps:
       - name: The root
         uses: actions/checkout@v5
@@ -83,7 +91,82 @@ jobs:
               say brew brew --version
               say 'file system' diskutil info /
             fi
-            say 'system packages' HostKitCore/scripts/run-with-bun.sh HostKitCore/scripts/prerequisites.ts --stand
           } | tee facts.txt
           { echo '```'; cat facts.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit 0
+
+      # The list and the commands are those of prerequisites.ts; here they are only run.
+      - name: System packages
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          HostKitCore/scripts/run-with-bun.sh HostKitCore/scripts/prerequisites.ts | tee missing.txt || true
+          sed -nE 's/^\[prerequisites\]   ((sudo apt|brew install) .*)/\1/p' missing.txt |
+            sed -E 's/apt update/apt-get update -q/; s/apt install/apt-get install -yq/' > install.sh
+          bash -ex install.sh
+
+      # The runner has no sound card and its kernel has no snd-dummy: ALSA's default device is PulseAudio's null sink.
+      - name: A sound device that nobody hears
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -yq pulseaudio pulseaudio-utils libasound2-plugins alsa-utils
+          printf 'pcm.!default { type pulse }\nctl.!default { type pulse }\n' > ~/.asoundrc
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
+          timeout 20 aplay -q -d 1 -f cd /dev/zero
+
+      - name: Bootstrap
+        run: ./bootstrap.sh
+
+      - name: Gnauralcity, build of the UI
+        working-directory: Gnauralcity/ui
+        run: '"$BUN" run build'
+
+      - name: Types
+        if: ${{ !cancelled() && matrix.part == 'checks' }}
+        run: |
+          (cd Gnauralcity/ui && "$BUN" run typecheck)
+          (cd MindWaveCore/server && "$BUN" run typecheck)
+
+      - name: HostKitCore, tests
+        if: ${{ !cancelled() && matrix.part == 'checks' }}
+        working-directory: HostKitCore
+        run: '"$BUN" run test'
+
+      # The locks that play need a device; on macOS sound is not checked at all (LMX-D12).
+      - name: GnauralCore, tests
+        if: ${{ !cancelled() && matrix.part == 'checks' }}
+        working-directory: GnauralCore
+        env:
+          GNAURAL_AUDIO_TESTS: ${{ runner.os == 'Linux' && '1' || '' }}
+        run: '"$BUN" run test'
+
+      - name: SpectrumCore, test programs and goldens
+        if: ${{ !cancelled() && matrix.part == 'checks' }}
+        run: '"$BUN" SpectrumCore/scripts/run-tests.ts'
+
+      - name: UI scenarios
+        if: matrix.part != 'checks'
+        working-directory: MindWaveCore/uitest
+        env:
+          PART: ${{ matrix.part }}
+          SCENARIOS: ${{ inputs.scenarios }}
+        run: |
+          if [ "$PART" = named ]; then node src/corpus-runner.ts "--only=$SCENARIOS"
+          else node src/corpus-runner.ts --no-corpus=gnauralcity "--shard=$PART"; fi
+
+      - name: Name of the logs
+        id: logs
+        if: ${{ failure() && matrix.part != 'checks' }}
+        env:
+          NAME: ${{ matrix.os }}-${{ matrix.part }}
+        run: echo "name=${NAME/\//-of-}" >> "$GITHUB_OUTPUT"
+
+      - name: Logs of the UI scenarios
+        if: ${{ failure() && matrix.part != 'checks' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.logs.outputs.name }}
+          path: MindWaveCore/uitest/artifacts/forest-*/*.log
+          retention-days: 7
