@@ -29,7 +29,7 @@ export const SNAP_CLEAN = "kkmw-clean"
 const BASE_FOLDER = "C:\\var\\vbox\\kkmw"
 /** Диск под /tmp стенда (LMX7.5): песочницы uitest пишут туда гигабайты WAV, а системный диск — 20 ГБ. В снимки не входит. */
 const SCRATCH_DISK = join(BASE_FOLDER, VM_NAME, "scratch.vdi")
-const SCRATCH_MB = 40 * 1024
+const SCRATCH_MB = 24 * 1024
 const SCRATCH_LABEL = "kkmw-scratch"
 /** Без подкачки память 4 ГБ кончалась на трёх рендерах сразу, и система убивала раннер. */
 const SWAP_GB = 4
@@ -268,15 +268,16 @@ export const scratch = async (): Promise<void> => {
     await guarded("scratch", async () => {
       // Путь — свой, внутри папки клона: это единственный носитель, который драйвер создаёт.
       if (!existsSync(SCRATCH_DISK)) must("createmedium", run(VBOX, ["createmedium", "disk", "--filename", SCRATCH_DISK, "--size", String(SCRATCH_MB)]))
-      vbox(["storageattach", VM_UUID, "--storagectl", "SATA", "--port", "1", "--device", "0", "--type", "hdd", "--medium", SCRATCH_DISK, "--nonrotational", "on", "--discard", "on"])
+      vbox(["storageattach", VM_UUID, "--storagectl", "SATA", "--port", "1", "--device", "0", "--type", "hdd", "--medium", SCRATCH_DISK, "--nonrotational", "on"])
     })
   }
   await start()
   must("scratch в госте", ssh([
     "set -e",
-    // Пустой диск в 40 ГБ без разделов: чужой не попадётся — размер сверяется, метка есть — не форматируется.
+    // Без discard: TRIM у VirtualBox 7.1 на AHCI зависает, порт сбрасывается, и диск пропадает посреди прогона (2026-12-30).
+    // Пустой диск известного размера без разделов: чужой не попадётся — размер сверяется, метка есть — не форматируется.
     `if ! sudo -n blkid -L ${SCRATCH_LABEL} >/dev/null; then test "$(lsblk -bdno SIZE /dev/sdb)" = ${SCRATCH_MB * 1024 * 1024}; ! sudo -n blkid /dev/sdb >/dev/null; sudo -n mkfs.ext4 -q -L ${SCRATCH_LABEL} /dev/sdb; fi`,
-    `grep -q ${SCRATCH_LABEL} /etc/fstab || echo 'LABEL=${SCRATCH_LABEL} /tmp ext4 defaults,discard,nofail 0 2' | sudo -n tee -a /etc/fstab >/dev/null`,
+    `grep -q ${SCRATCH_LABEL} /etc/fstab || echo 'LABEL=${SCRATCH_LABEL} /tmp ext4 defaults,nofail 0 2' | sudo -n tee -a /etc/fstab >/dev/null`,
     "sudo -n systemctl daemon-reload",
     "mountpoint -q /tmp || sudo -n mount /tmp",
     "sudo -n chmod 1777 /tmp",
