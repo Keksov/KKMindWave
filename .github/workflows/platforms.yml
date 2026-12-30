@@ -119,14 +119,15 @@ jobs:
       - name: Bootstrap
         run: ./bootstrap.sh
 
-      # What the scenarios that start the engine rely on. Not a check of sound: the device is a virtual one (LMX-D12).
+      # The device is a virtual one, nobody hears it (LMX-D12); on macOS this is where the engine once died of EZeroDivide.
       - name: The engine starts playing
-        if: matrix.part != 'checks'
         run: |
           engine=$(ls GnauralCore/cli/build/*/Gnaural)
           "$engine" GnauralCore/examples/circle/circle.gnaural > engine.txt 2>&1 < /dev/null & pid=$!
-          sleep 15; kill "$pid" 2>/dev/null && echo "played until it was stopped" || echo "ended by itself"
+          sleep 15
+          playing=yes; kill "$pid" 2>/dev/null || playing=no
           head -c 3000 engine.txt
+          [ "$playing" = yes ]
 
       - name: Gnauralcity, build of the UI
         working-directory: Gnauralcity/ui
@@ -143,12 +144,12 @@ jobs:
         working-directory: HostKitCore
         run: '"$BUN" run test'
 
-      # The locks that play need a device; on macOS sound is not checked at all (LMX-D12).
+      # The locks that play need a device: here both systems have a virtual one.
       - name: GnauralCore, tests
         if: ${{ !cancelled() && matrix.part == 'checks' }}
         working-directory: GnauralCore
         env:
-          GNAURAL_AUDIO_TESTS: ${{ runner.os == 'Linux' && '1' || '' }}
+          GNAURAL_AUDIO_TESTS: 1
         run: '"$BUN" run test'
 
       - name: SpectrumCore, test programs and goldens
