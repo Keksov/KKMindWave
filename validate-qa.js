@@ -119,6 +119,10 @@ if (testsDoc) {
     } else if (typeof t.corpusUnsafeReason === "string") {
       errors.push(`${t.id}: corpusUnsafeReason without corpusSafe:false`);
     }
+    // LMX7.7: such a test has a sandbox of its own but copies the track out of the seeded corpus, so CI cannot run it.
+    if (t.corpusTrack !== undefined && (t.corpusTrack !== true || t.corpusSafe !== false)) {
+      errors.push(`${t.id}: corpusTrack may only be written as true, next to corpusSafe:false`);
+    }
     // LMX7.4: a test of one system says which and why; the runner names it instead of running it elsewhere.
     if (t.platforms !== undefined || t.platformReason !== undefined) {
       const known = ["win32", "linux", "darwin"];
