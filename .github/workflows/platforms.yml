@@ -119,6 +119,15 @@ jobs:
       - name: Bootstrap
         run: ./bootstrap.sh
 
+      # What the scenarios that start the engine rely on. Not a check of sound: the device is a virtual one (LMX-D12).
+      - name: The engine starts playing
+        if: matrix.part != 'checks'
+        run: |
+          engine=$(ls GnauralCore/cli/build/*/Gnaural)
+          "$engine" GnauralCore/examples/circle/circle.gnaural > engine.txt 2>&1 < /dev/null & pid=$!
+          sleep 15; kill "$pid" 2>/dev/null && echo "played until it was stopped" || echo "ended by itself"
+          head -c 3000 engine.txt
+
       - name: Gnauralcity, build of the UI
         working-directory: Gnauralcity/ui
         run: '"$BUN" run build'
@@ -161,7 +170,13 @@ jobs:
         if: ${{ failure() && matrix.part != 'checks' }}
         env:
           NAME: ${{ matrix.os }}-${{ matrix.part }}
-        run: echo "name=${NAME/\//-of-}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "name=${NAME/\//-of-}" >> "$GITHUB_OUTPUT"
+          for run in MindWaveCore/uitest/artifacts/forest-*/; do
+            for log in "$(node -p 'os.tmpdir()')"/mindwave-uitest/*/server.log; do
+              cp "$log" "$run$(basename "$(dirname "$log")").server.log"
+            done
+          done
 
       - name: Logs of the UI scenarios
         if: ${{ failure() && matrix.part != 'checks' }}
