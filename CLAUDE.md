@@ -137,8 +137,8 @@ HostKitCore):
   `jsonResponse`/`errorResponse`/`parseJsonBody`/`parseBooleanQuery` (`server/http.ts`) and the loopback
   guards (`server/loopback.ts`; `GnauralCore/server/fs-browser-server.ts` re-exports them for its test, the
   host imports them from HostKitCore).
-- At start it raises its own process to ABOVE_NORMAL (`server/process-priority.ts`, LRL-D9; Windows does not pass that
-  class on, so renders and engines are born NORMAL) and sets the event-loop stall trap (`server/loop-stall-trap.ts`,
+- At start, on Windows only, it raises its own process to ABOVE_NORMAL (`server/process-priority.ts`, LRL-D9; Windows does not pass that
+  class on, so renders and engines are born NORMAL; Linux and macOS would) and sets the event-loop stall trap (`server/loop-stall-trap.ts`,
   LRL-D11): a loop that stood for over 1 s leaves one line — was the main thread computing or waiting — in
   `loop-stall.log` of the host's `diagnosticsDir` (a required setting, each host's own `server/var`). Look there first
   when all requests hang at once (F-0149).
