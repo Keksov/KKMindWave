@@ -46,7 +46,9 @@ It returns a HostKitCore module:
 - `ws` (`server/server-ws.ts`, `createGnauralWsHandler`) — CLAIMS the valid audio commands of the component
   and valid `spectrogram:*` by shape (`isGnauralWsMessage`, not by the `audio_` prefix), sends `audio_status`
   on every socket open, cleans the socket's schedule subscription and spectrogram session on close, prints
-  exactly one `[ui:ws] <type>` line per audio command before acting — uitest scenarios count those lines;
+  exactly one `[ui:ws] <type>` line per audio command before acting — uitest scenarios count those lines. A page says
+  `audio_page_closing` when it is closed or reloaded; 30 s after the last page left that way playback stops, and a socket that
+  only broke off stops nothing (`server/page-absence.ts`, QA-I151);
 - `api` (`GnauralServerApi`, all a host needs): transport, status, access roots, `onScheduleLoaded` and
   `onTransportCommand` — `"start"`/`"stop"` for a client's `audio_start`/`audio_stop` over ws, called
   synchronously as the first line of the branch, before `beginStart`/`stop`; calls of the API itself are
