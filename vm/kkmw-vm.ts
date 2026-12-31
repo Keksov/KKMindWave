@@ -6,11 +6,11 @@
 //   - до и после каждой изменяющей команды снимается отпечаток лаборатории: sha256 kb-ubuntu.vbox, список
 //     ВМ (без клона) и снимки каждой ВМ kb-*; расхождение — громкий отказ (exit 3);
 //   - ключ kbool (~/.ssh/kbool_vmlab) используется один раз, в `create`, чтобы положить на клон свой ключ.
-// Экран и звук на этом стенде не проверяются: это роль ВМ «Ubuntu 24.02.2» (вручную, клон во внутренней ФС,
-// никогда не в общей папке C:\projects — правило в AGENTS.md).
+// Звук стенда не слышен (хост-драйвер null): его сценарии играют часами. Для приёмки ушами — `sound on`: звук идёт в
+// динамики этой машины; после приёмки вернуть `sound off` (владелец, 2026-12-31).
 //
 // Запуск (из корня KKMindWave): MindWaveCore/server/bun.exe vm/kkmw-vm.ts <команда>
-//   status | fingerprint | create | setup | start | stop | restore [снимок] | snapshot <имя> | scratch | ssh <команда…> | push <лок.> <удал.>
+//   status | fingerprint | create | setup | start | stop | restore [снимок] | snapshot <имя> | scratch | sound on|off | ssh <команда…> | push <лок.> <удал.>
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
@@ -286,6 +286,14 @@ export const scratch = async (): Promise<void> => {
   console.log(ssh("df -h /tmp | tail -1; swapon --show=NAME,SIZE --noheadings").out.trim())
 }
 
+/** Куда играет стенд: `on` — в динамики этой машины, `off` — никуда (null). Меняется только у выключенной ВМ. */
+export const sound = async (aOn: boolean): Promise<void> => {
+  assertClone()
+  await stop()
+  await guarded(`sound ${aOn ? "on" : "off"}`, async () => { vbox(["modifyvm", VM_UUID, "--audio-driver", aOn ? "default" : "null"]) })
+  console.log(`[kkmw-vm] звук ${VM_NAME}: ${aOn ? "в динамики этой машины" : "не слышен (null)"}`)
+}
+
 export const status = (): void => {
   if (!cloneExists()) { console.log(`[kkmw-vm] клона ${VM_NAME} нет`); return }
   const info = machineInfo(VM_UUID)
@@ -308,6 +316,7 @@ if (import.meta.main) {
       case "stop": await stop(); break
       case "restore": await restore(rest[0]); break
       case "scratch": await scratch(); break
+      case "sound": if (rest[0] !== "on" && rest[0] !== "off") throw new Error("sound on|off"); await sound(rest[0] === "on"); break
       case "snapshot": if (!rest[0]) throw new Error("snapshot <имя>"); await snapshot(rest[0]); break
       case "ssh": {
         const r = ssh(rest.join(" "))
@@ -316,7 +325,7 @@ if (import.meta.main) {
       }
       case "push": if (rest.length !== 2) throw new Error("push <локальный> <удалённый>"); push(rest[0], rest[1]); break
       default:
-        console.error("команды: status | fingerprint | create | setup | start | stop | restore [снимок] | snapshot <имя> | scratch | ssh <команда…> | push <лок.> <удал.>")
+        console.error("команды: status | fingerprint | create | setup | start | stop | restore [снимок] | snapshot <имя> | scratch | sound on|off | ssh <команда…> | push <лок.> <удал.>")
         process.exit(2)
     }
   } catch (aError) {

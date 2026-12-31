@@ -1,0 +1,7 @@
+{
+  "name": "kkmw-app-linux",
+  "private": true,
+  "scripts": {
+    "start": "\"$npm_execpath\" ../kkmw-remote.ts linux tunnel"
+  }
+}

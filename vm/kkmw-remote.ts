@@ -4,9 +4,11 @@
 // для браузера это тот же localhost. Портов два: страница и обозреватель файлов; второй страница берёт из ответа сервера,
 // поэтому его номер задан (`HK_FS_BROWSER_PORT`) и одинаков на обоих концах.
 //
-// Запуск (из корня KKMindWave): MindWaveCore/server/bun.exe vm/kkmw-remote.ts <машина> [start|stop|status]
+// Запуск (из корня KKMindWave): MindWaveCore/server/bun.exe vm/kkmw-remote.ts <машина> [start|tunnel|stop|status]
 //   start (по умолчанию) — поднять сервер, если не поднят, открыть туннель и браузер; Ctrl+C закрывает туннель, сервер
 //                          остаётся работать;
+//   tunnel — то же без браузера, до закрытия процесса, порт страницы на этой машине — из PORT: так бекенд на другой машине
+//            видит AppMain.exe, для которого это и есть «сервер» (vm/app-linux/app.cfg);
 //   stop — штатно остановить сервер; status — отвечает ли он.
 // Машина `linux` — стенд kkmw-ubuntu. Остальные — в `vm/remotes.json` (не в git, адреса там чьи-то):
 //   { "mac": { "ssh": ["user@host"], "workspace": "~/kkmw", "port": 3330, "home": "~/kkmw-home", "prefix": "nice -n 19" } }
@@ -41,8 +43,8 @@ const remotes: Record<string, Remote> = {
 }
 const [name = "", command = "start"] = process.argv.slice(2)
 const remote = remotes[name]
-if (remote === undefined || !["start", "stop", "status"].includes(command)) {
-  console.log(`Использование: kkmw-remote.ts <${Object.keys(remotes).join("|")}> [start|stop|status]`)
+if (remote === undefined || !["start", "tunnel", "stop", "status"].includes(command)) {
+  console.log(`Использование: kkmw-remote.ts <${Object.keys(remotes).join("|")}> [start|tunnel|stop|status]`)
   process.exit(2)
 }
 
@@ -76,7 +78,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; kill -0 "$p" 2>/dev/null || { rm -f $
 echo "сервер $p не остановился за 10 с"; exit 1
 `
 
-if (command !== "start") {
+if (command === "stop" || command === "status") {
   const { code, out } = onRemote(command === "stop" ? STOP : `if ${answers}; then echo "работает"; else echo "не отвечает"; fi`)
   console.log(`[${name}] ${out}`)
   process.exit(code)
@@ -86,18 +88,20 @@ const started = onRemote(START)
 console.log(`[${name}] ${started.out}`)
 if (started.code !== 0) process.exit(1)
 
-const url = `http://127.0.0.1:${remote.port}/`
+const localPort = command === "tunnel" ? Number(process.env.PORT ?? remote.port) : remote.port
+const url = `http://127.0.0.1:${localPort}/`
 const pageAnswers = (): boolean =>
   spawnSync("curl.exe", ["-s", "-m", "3", "--noproxy", "*", "-o", "NUL", `${url}api/fs/info`], { windowsHide: true }).status === 0
 const openBrowser = (): void => {
-  if (process.env.HK_NO_BROWSER !== "1") spawn("cmd.exe", ["/c", "start", "", url], { stdio: "ignore", windowsHide: true }).unref()
+  if (command === "start" && process.env.HK_NO_BROWSER !== "1") spawn("cmd.exe", ["/c", "start", "", url], { stdio: "ignore", windowsHide: true }).unref()
 }
 if (pageAnswers()) {
   console.log(`[${name}] ${url} — туннель уже открыт другим запуском`)
   openBrowser()
   process.exit(0)
 }
-const forwards = [remote.port, remote.port + 1].flatMap((aPort) => ["-L", `${aPort}:127.0.0.1:${aPort}`])
+// Номер порта обозревателя страница получает от сервера, поэтому он на обоих концах один.
+const forwards = ["-L", `${localPort}:127.0.0.1:${remote.port}`, "-L", `${remote.port + 1}:127.0.0.1:${remote.port + 1}`]
 const tunnel = spawn(SSH, [...SSH_OPTIONS, "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-N", ...forwards, ...remote.ssh], { stdio: "inherit", windowsHide: true })
 tunnel.on("exit", (aCode) => { console.log(`[${name}] туннель закрыт (${aCode})`); process.exit(aCode ?? 1) })
 process.on("SIGINT", () => { tunnel.kill() })
