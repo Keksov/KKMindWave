@@ -7,8 +7,9 @@
 // Запуск (из корня KKMindWave): MindWaveCore/server/bun.exe vm/kkmw-remote.ts <машина> [start|tunnel|stop|status]
 //   start (по умолчанию) — поднять сервер, если не поднят, открыть туннель и браузер; Ctrl+C закрывает туннель, сервер
 //                          остаётся работать;
-//   tunnel — то же без браузера, до закрытия процесса, порт страницы на этой машине — из PORT: так бекенд на другой машине
-//            видит AppMain.exe, для которого это и есть «сервер» (vm/app-linux/app.cfg);
+//   tunnel — для окна AppMain.exe, для которого этот процесс и есть «сервер» (vm/app-linux/app.cfg): без браузера, порт
+//            страницы на этой машине — из PORT. С концом процесса, хоть бы и убитого, останавливается и сервер, как
+//            локальный под AppMain: иначе звук играл бы и после закрытия окна;
 //   stop — штатно остановить сервер; status — отвечает ли он.
 // Машина `linux` — стенд kkmw-ubuntu. Остальные — в `vm/remotes.json` (не в git, адреса там чьи-то):
 //   { "mac": { "ssh": ["user@host"], "workspace": "~/kkmw", "port": 3330, "home": "~/kkmw-home", "prefix": "nice -n 19" } }
@@ -58,9 +59,12 @@ const onRemote = (aScript: string): { code: number; out: string } => {
 const quoted = (aPath: string): string => (aPath.startsWith("~/") ? `"$HOME"/'${aPath.slice(2)}'` : `'${aPath}'`)
 
 const answers = `curl -s -m 3 -o /dev/null http://127.0.0.1:${remote.port}/api/fs/info`
-const prologue = `cd ${quoted(remote.workspace)}/Gnauralcity/server || exit 3\nmkdir -p var\npid=var/remote-server.pid\n`
+const prologue = `cd ${quoted(remote.workspace)}/Gnauralcity/server || exit 3\nmkdir -p var\npid=var/remote-server.pid\nstopping=var/remote-server.stopping\n`
 
+// Окно могли открыть снова, пока прежний сервер ещё останавливается: он отвечает, но сейчас выйдет.
 const START = `${prologue}
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do [ -e $stopping ] || break; sleep 1; done
+rm -f $stopping
 if ${answers}; then echo "сервер уже работает"; exit 0; fi
 export PATH="/opt/homebrew/bin:$PATH"
 ${remote.home === undefined ? "" : `mkdir -p ${quoted(remote.home)}; export HOME=${quoted(remote.home)}`}
@@ -73,9 +77,16 @@ echo "сервер не ответил за 15 с:"; tail -20 var/remote-server.
 const STOP = `${prologue}
 p=$(cat $pid 2>/dev/null) || { echo "номер процесса не записан"; exit 1; }
 case "$(ps -o command= -p "$p")" in *"bun server.ts"*) ;; *) echo "сервер не работает"; exit 0 ;; esac
+touch $stopping
 kill "$p"
-for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; kill -0 "$p" 2>/dev/null || { rm -f $pid; echo "сервер остановлен"; exit 0; }; done
+for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; kill -0 "$p" 2>/dev/null || { rm -f $pid $stopping; echo "сервер остановлен"; exit 0; }; done
+rm -f $stopping
 echo "сервер $p не остановился за 10 с"; exit 1
+`
+// Живёт, пока открыт его stdin, то есть пока жив этот процесс и связь. Скобки — чтобы оболочка прочла всё до `cat`,
+// иначе он съел бы остаток скрипта; вывод в никуда: читать его уже некому.
+const STOP_WITH_US = `{ trap '' HUP PIPE; cat > /dev/null; exec > /dev/null 2>&1
+${STOP}}
 `
 
 if (command === "stop" || command === "status") {
@@ -102,7 +113,9 @@ if (pageAnswers()) {
 }
 // Номер порта обозревателя страница получает от сервера, поэтому он на обоих концах один.
 const forwards = ["-L", `${localPort}:127.0.0.1:${remote.port}`, "-L", `${remote.port + 1}:127.0.0.1:${remote.port + 1}`]
-const tunnel = spawn(SSH, [...SSH_OPTIONS, "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-N", ...forwards, ...remote.ssh], { stdio: "inherit", windowsHide: true })
+const tunnel = spawn(SSH, [...SSH_OPTIONS, "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", ...forwards,
+  ...(command === "tunnel" ? [...remote.ssh, "sh", "-s"] : ["-N", ...remote.ssh])], { stdio: [command === "tunnel" ? "pipe" : "inherit", "inherit", "inherit"], windowsHide: true })
+tunnel.stdin?.write(STOP_WITH_US)
 tunnel.on("exit", (aCode) => { console.log(`[${name}] туннель закрыт (${aCode})`); process.exit(aCode ?? 1) })
 process.on("SIGINT", () => { tunnel.kill() })
 
@@ -117,6 +130,6 @@ if (!(await opened())) {
   console.log(`[${name}] страница через туннель не отвечает`)
   tunnel.kill()
 } else {
-  console.log(`[${name}] ${url} — туннель открыт, Ctrl+C закрывает его (сервер продолжит работать)`)
+  console.log(`[${name}] ${url} — туннель открыт, Ctrl+C закрывает его (сервер ${command === "tunnel" ? "остановится" : "продолжит работать"})`)
   openBrowser()
 }
