@@ -10,7 +10,7 @@
 // динамики этой машины; после приёмки вернуть `sound off` (владелец, 2026-12-31).
 //
 // Запуск (из корня KKMindWave): MindWaveCore/server/bun.exe vm/kkmw-vm.ts <команда>
-//   status | fingerprint | create | setup | start | stop | restore [снимок] | snapshot <имя> | scratch | sound on|off | ssh <команда…> | push <лок.> <удал.>
+//   status | fingerprint | create | setup | start | stop [now] | restore [снимок] | snapshot <имя> | scratch | sound on|off | desktop on|off | ssh <команда…> | push <лок.> <удал.>
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
@@ -33,6 +33,9 @@ const SCRATCH_MB = 24 * 1024
 const SCRATCH_LABEL = "kkmw-scratch"
 /** Без подкачки память 4 ГБ кончалась на трёх рендерах сразу, и система убивала раннер. */
 const SWAP_GB = 4
+
+/** Рабочий стол для приёмки глазами (`desktop on`). librsvg2-common — значки GTK, без него они пустые. */
+const DESKTOP_PACKAGES = "xserver-xorg xfce4 xfce4-terminal lightdm lightdm-gtk-greeter dbus-x11 x11-xserver-utils adwaita-icon-theme librsvg2-common fonts-dejavu-core"
 
 const SOURCE = {
   name: "kb-ubuntu",
@@ -174,18 +177,24 @@ export const start = async (): Promise<void> => {
   console.log(`[kkmw-vm] ${VM_NAME} запущена, ssh ${SSH_USER}@127.0.0.1:${SSH_PORT}`)
 }
 
-export const stop = async (): Promise<void> => {
+/** `aNow` — выдернуть из розетки: для гостя, который застрял на загрузке и на кнопку питания не отвечает. */
+export const stop = async (aNow = false): Promise<void> => {
   assertClone()
-  if (vmState() === "poweroff" || vmState() === "saved" || vmState() === "aborted") return
+  // Окно ВМ (`desktop on`) держит её настройки ещё несколько секунд после выключения: менять их и запускать снова рано.
+  const released = async (): Promise<void> => {
+    for (let i = 0; i < 60 && machineInfo(VM_UUID).has("SessionName"); i++) await sleep(1000)
+  }
+  if (vmState() === "poweroff" || vmState() === "saved" || vmState() === "aborted") { await released(); return }
   await guarded("stop", async () => {
-    vbox(["controlvm", VM_UUID, "acpipowerbutton"])
+    if (!aNow) vbox(["controlvm", VM_UUID, "acpipowerbutton"])
     const t0 = Date.now()
-    while (Date.now() - t0 < 90_000) {
+    while (!aNow && Date.now() - t0 < 90_000) {
       if (vmState() === "poweroff") return
       await sleep(2000)
     }
     vbox(["controlvm", VM_UUID, "poweroff"])
   })
+  await released()
   console.log(`[kkmw-vm] ${VM_NAME} выключена`)
 }
 
@@ -209,7 +218,12 @@ export const snapshot = async (aName: string): Promise<void> => {
   assertClone()
   if (snapshotNames().includes(aName)) throw new Error(`снимок «${aName}» уже есть`)
   await stop()
-  await guarded(`snapshot ${aName}`, async () => { vbox(["snapshot", VM_UUID, "take", aName]) })
+  // Диск под /tmp в снимок не берём: снимок подменил бы его разностным, и `scratch` перестал бы узнавать свой.
+  const scratchOn = scratchAttached()
+  await guarded(`snapshot ${aName}`, async () => {
+    if (scratchOn) attachScratch(false)
+    try { vbox(["snapshot", VM_UUID, "take", aName]) } finally { if (scratchOn) attachScratch(true) }
+  })
   console.log(`[kkmw-vm] снимок ${aName} снят`)
 }
 
@@ -259,16 +273,21 @@ export const setup = async (): Promise<void> => {
   await snapshot(SNAP_STAND)
 }
 
+const scratchAttached = (): boolean => [...machineInfo(VM_UUID).values()].includes(SCRATCH_DISK)
+const attachScratch = (aOn: boolean): void => {
+  vbox(["storageattach", VM_UUID, "--storagectl", "SATA", "--port", "1", "--device", "0",
+    ...(aOn ? ["--type", "hdd", "--medium", SCRATCH_DISK, "--nonrotational", "on"] : ["--medium", "none"])])
+}
+
 /** Второй диск под /tmp и файл подкачки; повторяемая. После `restore` диск отключён — позвать снова. */
 export const scratch = async (): Promise<void> => {
   assertClone()
-  const attached = (): boolean => [...machineInfo(VM_UUID).values()].includes(SCRATCH_DISK)
-  if (!attached()) {
+  if (!scratchAttached()) {
     await stop()
     await guarded("scratch", async () => {
       // Путь — свой, внутри папки клона: это единственный носитель, который драйвер создаёт.
       if (!existsSync(SCRATCH_DISK)) must("createmedium", run(VBOX, ["createmedium", "disk", "--filename", SCRATCH_DISK, "--size", String(SCRATCH_MB)]))
-      vbox(["storageattach", VM_UUID, "--storagectl", "SATA", "--port", "1", "--device", "0", "--type", "hdd", "--medium", SCRATCH_DISK, "--nonrotational", "on"])
+      attachScratch(true)
     })
   }
   await start()
@@ -294,6 +313,61 @@ export const sound = async (aOn: boolean): Promise<void> => {
   console.log(`[kkmw-vm] звук ${VM_NAME}: ${aOn ? "в динамики этой машины" : "не слышен (null)"}`)
 }
 
+/** Помощник сеанса. Xfce не меняет размер экрана вслед за окном ВМ, хотя ядро гостя новый размер знает; и гаснущий экран
+ *  с запросом пароля на стенде ни к чему. */
+const SESSION_SCRIPT = `#!/bin/sh
+xset s off -dpms
+while sleep 1; do
+    screen=$(xrandr --current | sed -n 's/^\\([^ ]*\\) connected.*/\\1/p' | head -1)
+    want=$(cat /sys/class/drm/card*-"$screen"/modes | head -1)
+    have=$(xrandr --current | sed -n "s/^$screen connected[^0-9]*\\([0-9]*x[0-9]*\\)+.*/\\1/p")
+    [ -z "$want" ] || [ "$want" = "$have" ] || xrandr --output "$screen" --preferred
+done
+`
+
+/** Рабочий стол стенда. `on` — Xfce с входом без пароля и окно ВМ на этой машине: для приёмки того, что надо видеть
+ *  (AppCore под Linux). `off` — снова без него: сценариям он не нужен, а из 4 ГБ памяти берёт сотни мегабайт. */
+export const desktop = async (aOn: boolean): Promise<void> => {
+  assertClone()
+  await start()
+  must(`desktop ${aOn ? "on" : "off"} в госте`, ssh(aOn
+    ? [
+      "set -e",
+      `dpkg -s ${DESKTOP_PACKAGES} >/dev/null 2>&1 || { sudo -n apt-get update -q; sudo -n DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -q --no-install-recommends ${DESKTOP_PACKAGES}; }`,
+      "sudo -n mkdir -p /etc/lightdm/lightdm.conf.d",
+      `printf '[Seat:*]\nautologin-user=${SSH_USER}\nautologin-session=xfce\nuser-session=xfce\n' | sudo -n tee /etc/lightdm/lightdm.conf.d/50-kkmw.conf >/dev/null`,
+      "sudo -n sed -i 's/^XKBLAYOUT=.*/XKBLAYOUT=\"us,ru\"/; s/^XKBVARIANT=.*/XKBVARIANT=\",\"/; s/^XKBOPTIONS=.*/XKBOPTIONS=\"grp:alt_shift_toggle\"/' /etc/default/keyboard",
+      "mkdir -p ~/.config/autostart ~/.local/bin",
+      `cat > ~/.local/bin/kkmw-session <<'END'\n${SESSION_SCRIPT}END`,
+      "chmod +x ~/.local/bin/kkmw-session",
+      `printf '[Desktop Entry]\\nType=Application\\nName=kkmw-session\\nExec=%s\\n' ~/.local/bin/kkmw-session > ~/.config/autostart/kkmw-session.desktop`,
+      `printf '[Desktop Entry]\\nType=Application\\nName=XScreenSaver\\nHidden=true\\n' > ~/.config/autostart/xscreensaver.desktop`,
+      "sudo -n systemctl enable lightdm >/dev/null 2>&1 || true",
+      "sudo -n systemctl set-default graphical.target >/dev/null",
+    ].join("\n")
+    : "sudo -n systemctl set-default multi-user.target >/dev/null"))
+  await stop()
+  await guarded(`desktop ${aOn ? "on" : "off"}`, async () => {
+    // С контроллером клона (VBoxVGA) окно не умеет менять размер экрана гостя, а его 8 МБ не хватает на экран во весь монитор.
+    vbox(["modifyvm", VM_UUID, "--graphicscontroller", aOn ? "vmsvga" : "vboxvga", "--vram", aOn ? "128" : "8"])
+    if (aOn) vbox(["startvm", VM_UUID, "--type", "gui"])
+  })
+  if (aOn) {
+    try {
+      await waitSsh(KEY, KNOWN_HOSTS, 90_000)
+    } catch {
+      // Раз из трёх (2026-12-31) гость терял процессор при загрузке и вставал: перезапуск помогает.
+      console.log("[kkmw-vm] гость не загрузился за 90 с, запускаю ещё раз")
+      await stop(true)
+      await guarded("desktop on, ещё раз", async () => { vbox(["startvm", VM_UUID, "--type", "gui"]) })
+      await waitSsh(KEY, KNOWN_HOSTS)
+    }
+    // ВМ без рабочего стола тоже отвечает по ssh: смотрим на сам сеанс.
+    must("сеанс Xfce", ssh("for i in $(seq 1 60); do pgrep -u $USER xfce4-panel >/dev/null && exit 0; sleep 1; done; systemctl status lightdm --no-pager >&2; exit 1"))
+  }
+  console.log(`[kkmw-vm] рабочий стол ${VM_NAME}: ${aOn ? "окно ВМ открыто" : "выключен, ВМ остановлена"}`)
+}
+
 export const status = (): void => {
   if (!cloneExists()) { console.log(`[kkmw-vm] клона ${VM_NAME} нет`); return }
   const info = machineInfo(VM_UUID)
@@ -313,10 +387,11 @@ if (import.meta.main) {
       case "create": await create(); break
       case "setup": await setup(); break
       case "start": await start(); break
-      case "stop": await stop(); break
+      case "stop": await stop(rest[0] === "now"); break
       case "restore": await restore(rest[0]); break
       case "scratch": await scratch(); break
       case "sound": if (rest[0] !== "on" && rest[0] !== "off") throw new Error("sound on|off"); await sound(rest[0] === "on"); break
+      case "desktop": if (rest[0] !== "on" && rest[0] !== "off") throw new Error("desktop on|off"); await desktop(rest[0] === "on"); break
       case "snapshot": if (!rest[0]) throw new Error("snapshot <имя>"); await snapshot(rest[0]); break
       case "ssh": {
         const r = ssh(rest.join(" "))
@@ -325,7 +400,7 @@ if (import.meta.main) {
       }
       case "push": if (rest.length !== 2) throw new Error("push <локальный> <удалённый>"); push(rest[0], rest[1]); break
       default:
-        console.error("команды: status | fingerprint | create | setup | start | stop | restore [снимок] | snapshot <имя> | scratch | sound on|off | ssh <команда…> | push <лок.> <удал.>")
+        console.error("команды: status | fingerprint | create | setup | start | stop [now] | restore [снимок] | snapshot <имя> | scratch | sound on|off | desktop on|off | ssh <команда…> | push <лок.> <удал.>")
         process.exit(2)
     }
   } catch (aError) {
